@@ -1,0 +1,57 @@
+Русский|English|Українська|Deutsch|Français|Español|Português|Italiano|Polski|Türkçe
+Главная|Home|Головна|Start|Accueil|Inicio|Início|Home|Główna|Ana sayfa
+Обзор|Browse|Огляд|Entdecken|Explorer|Explorar|Explorar|Esplora|Przeglądaj|Keşfet
+Установлено|Installed|Встановлено|Installiert|Installées|Instaladas|Instalados|Installate|Zainstalowane|Yüklü
+Обновления|Updates|Оновлення|Updates|Mises à jour|Actualizaciones|Atualizações|Aggiornamenti|Aktualizacje|Güncellemeler
+Настройки|Settings|Налаштування|Einstellungen|Paramètres|Ajustes|Configurações|Impostazioni|Ustawienia|Ayarlar
+ИСТОЧНИКИ|SOURCES|ДЖЕРЕЛА|QUELLEN|SOURCES|FUENTES|FONTES|FONTI|ŹRÓDŁA|KAYNAKLAR
+Приложения для Linux|Linux apps|Застосунки для Linux|Linux-Apps|Applications Linux|Aplicaciones Linux|Aplicativos Linux|App per Linux|Aplikacje dla Linuksa|Linux uygulamaları
+Выберите приложение и удобный источник установки.|Choose an app and an installation source.|Виберіть застосунок і джерело встановлення.|App und Installationsquelle auswählen.|Choisissez une application et sa source.|Elige una aplicación y su origen.|Escolha um aplicativo e sua fonte.|Scegli un’app e la sua fonte.|Wybierz aplikację i źródło instalacji.|Uygulama ve kurulum kaynağı seçin.
+Проекты canek565|Projects by canek565|Проєкти canek565|Projekte von canek565|Projets de canek565|Proyectos de canek565|Projetos de canek565|Progetti di canek565|Projekty canek565|canek565 projeleri
+Музыка|Music|Музика|Musik|Musique|Música|Música|Musica|Muzyka|Müzik
+Браузеры|Browsers|Браузери|Browser|Navigateurs|Navegadores|Navegadores|Browser|Przeglądarki|Tarayıcılar
+Творчество|Creative|Творчість|Kreativität|Création|Creatividad|Criação|Creatività|Twórczość|Tasarım
+Инструменты|Tools|Інструменти|Werkzeuge|Outils|Herramientas|Ferramentas|Strumenti|Narzędzia|Araçlar
+Поиск приложений и пакетов|Search apps and packages|Пошук застосунків і пакетів|Apps und Pakete suchen|Rechercher des applications et paquets|Buscar aplicaciones y paquetes|Pesquisar aplicativos e pacotes|Cerca app e pacchetti|Szukaj aplikacji i pakietów|Uygulama ve paket ara
+Обновить приложение|Update Orbit|Оновити застосунок|Orbit aktualisieren|Mettre à jour Orbit|Actualizar Orbit|Atualizar Orbit|Aggiorna Orbit|Aktualizuj Orbit|Orbit’i güncelle
+Цветовая тема|Color theme|Колірна тема|Farbschema|Thème|Tema de color|Tema de cores|Tema colori|Motyw|Renk teması
+Язык|Language|Мова|Sprache|Langue|Idioma|Idioma|Lingua|Język|Dil
+Способы установки|Installation options|Способи встановлення|Installationsoptionen|Méthodes d’installation|Opciones de instalación|Opções de instalação|Metodi di installazione|Metody instalacji|Kurulum seçenekleri
+Все выпуски ↗|All releases ↗|Усі випуски ↗|Alle Versionen ↗|Versions ↗|Versiones ↗|Versões ↗|Versioni ↗|Wydania ↗|Sürümler ↗
+↓  ZIP с исходниками|↓ Source ZIP|↓ Код ZIP|↓ Quellcode ZIP|↓ Code source ZIP|↓ Código ZIP|↓ Código ZIP|↓ Sorgenti ZIP|↓ Kod ZIP|↓ Kaynak ZIP
+В каталоге нет совпадений|No matches|Немає збігів|Keine Treffer|Aucun résultat|Sin resultados|Sem resultados|Nessun risultato|Brak wyników|Sonuç yok
+Открыть Youtify|Open Youtify|Відкрити Youtify|Youtify öffnen|Ouvrir Youtify|Abrir Youtify|Abrir Youtify|Apri Youtify|Otwórz Youtify|Youtify aç
+Загрузка скриншотов…|Loading screenshots…|Завантаження знімків…|Bilder laden…|Chargement…|Cargando capturas…|Carregando imagens…|Caricamento…|Ładowanie…|Yükleniyor…
+У проекта нет доступных скриншотов|No screenshots available|Знімки недоступні|Keine Bilder verfügbar|Aucune capture disponible|Sin capturas|Sem imagens|Nessuna immagine|Brak zrzutów ekranu|Ekran görüntüsü yok
+Запрашиваем выпуски GitHub…|Checking GitHub…|Перевірка GitHub…|GitHub prüfen…|Vérification GitHub…|Consultando GitHub…|Consultando GitHub…|Controllo GitHub…|Sprawdzanie GitHub…|GitHub kontrol ediliyor…
+Установлена актуальная версия Orbit|Orbit is up to date|Orbit оновлено|Orbit ist aktuell|Orbit est à jour|Orbit está actualizado|Orbit atualizado|Orbit è aggiornato|Orbit jest aktualny|Orbit güncel
+Пока нет опубликованных версий|No releases yet|Немає випусків|Keine Versionen|Aucune version|Sin versiones|Sem versões|Nessuna versione|Brak wydań|Sürüm yok
+GitHub недоступен или исчерпан лимит запросов|GitHub unavailable or rate limited|GitHub недоступний|GitHub nicht verfügbar|GitHub indisponible|GitHub no disponible|GitHub indisponível|GitHub non disponibile|GitHub niedostępny|GitHub kullanılamıyor
+Только Arch и совместимые системы. Проверьте PKGBUILD перед сборкой.|Arch family only. Review PKGBUILD before building.|Лише для Arch та похідних. Перевірте PKGBUILD.|Nur Arch und Derivate. PKGBUILD prüfen.|Arch et dérivés uniquement. Vérifiez le PKGBUILD.|Solo Arch y derivados. Revisa PKGBUILD.|Apenas Arch e derivados. Verifique o PKGBUILD.|Solo Arch e derivate. Verifica PKGBUILD.|Tylko Arch i pochodne. Sprawdź PKGBUILD.|Arch ve türevleri için. PKGBUILD dosyasını inceleyin.
+Команды откроются в терминале. Проверьте список пакетов перед подтверждением.|Review packages in the terminal before confirming.|Перевірте пакети в терміналі перед підтвердженням.|Pakete vor Bestätigung im Terminal prüfen.|Vérifiez les paquets dans le terminal avant de confirmer.|Revisa los paquetes en la terminal antes de confirmar.|Confira os pacotes no terminal antes de confirmar.|Controlla i pacchetti nel terminale prima di confermare.|Przed potwierdzeniem sprawdź pakiety w terminalu.|Onaylamadan önce paketleri terminalde inceleyin.
+AppImage  ·  выбрать на сайте разработчика ↗|AppImage · Developer website ↗|AppImage · Сайт розробника ↗|AppImage · Entwicklerseite ↗|AppImage · Site du développeur ↗|AppImage · Web del autor ↗|AppImage · Site do autor ↗|AppImage · Sito dell’autore ↗|AppImage · Strona autora ↗|AppImage · Geliştirici sitesi ↗
+Музыкальный плеер и миксы|Music player and mixes|Музичний плеєр і мікси|Musikplayer und Mixe|Lecteur de musique|Reproductor de música|Player de música|Lettore musicale|Odtwarzacz muzyki|Müzik çalar
+Драйверы GPU и микрокод|GPU drivers and microcode|Драйвери GPU і мікрокод|GPU-Treiber und Mikrocode|Pilotes GPU et microcode|Drivers GPU y microcódigo|Drivers GPU e microcódigo|Driver GPU e microcodice|Sterowniki GPU i mikrokod|GPU sürücüleri ve mikro kod
+Практика кода · Linux и Windows|Coding · Linux & Windows|Кодування · Linux і Windows|Code · Linux und Windows|Code · Linux et Windows|Código · Linux y Windows|Código · Linux e Windows|Codice · Linux e Windows|Kod · Linux i Windows|Kod · Linux ve Windows
+Видео и аудио · Windows|Video and audio · Windows|Відео й аудіо · Windows|Video und Audio · Windows|Vidéo et audio · Windows|Vídeo y audio · Windows|Vídeo e áudio · Windows|Video e audio · Windows|Wideo i audio · Windows|Video ve ses · Windows
+Все|All|Усі|Alle|Tout|Todo|Tudo|Tutte|Wszystkie|Tümü
+Интернет|Internet|Інтернет|Internet|Internet|Internet|Internet|Internet|Internet|İnternet
+Мультимедиа|Media|Медіа|Medien|Médias|Multimedia|Mídia|Media|Multimedia|Medya
+Графика|Graphics|Графіка|Grafik|Graphisme|Gráficos|Gráficos|Grafica|Grafika|Grafik
+Игры|Games|Ігри|Spiele|Jeux|Juegos|Jogos|Giochi|Gry|Oyunlar
+Офис|Office|Офіс|Büro|Bureau|Oficina|Escritório|Ufficio|Biuro|Ofis
+Разработка|Development|Розробка|Entwicklung|Développement|Desarrollo|Desenvolvimento|Sviluppo|Programowanie|Geliştirme
+Образование|Education|Освіта|Bildung|Éducation|Educación|Educação|Istruzione|Edukacja|Eğitim
+Наука|Science|Наука|Wissenschaft|Sciences|Ciencia|Ciência|Scienza|Nauka|Bilim
+Система|System|Система|System|Système|Sistema|Sistema|Sistema|System|Sistem
+Утилиты|Utilities|Утиліти|Dienstprogramme|Utilitaires|Utilidades|Utilitários|Utilità|Narzędzia|Araçlar
+Выбрать|Select|Вибрати|Auswählen|Sélectionner|Seleccionar|Selecionar|Seleziona|Wybierz|Seç
+Готово|Done|Готово|Fertig|Terminé|Listo|Pronto|Fine|Gotowe|Bitti
+Показать ещё|Show more|Показати ще|Mehr anzeigen|Voir plus|Mostrar más|Mostrar mais|Mostra altro|Pokaż więcej|Daha fazla
+пакетов|packages|пакетів|Pakete|paquets|paquetes|pacotes|pacchetti|pakietów|paket
+←  Назад|←  Back|←  Назад|←  Zurück|←  Retour|←  Volver|←  Voltar|←  Indietro|←  Wstecz|←  Geri
+О приложении|About|Про застосунок|Über die App|À propos|Información|Sobre|Informazioni|O aplikacji|Hakkında
+Разработчик|Developer|Розробник|Entwickler|Développeur|Desarrollador|Desenvolvedor|Sviluppatore|Twórca|Geliştirici
+Открыть|Open|Відкрити|Öffnen|Ouvrir|Abrir|Abrir|Apri|Otwórz|Aç
+Добавить AppImage…|Add AppImage…|Додати AppImage…|AppImage hinzufügen…|Ajouter AppImage…|Añadir AppImage…|Adicionar AppImage…|Aggiungi AppImage…|Dodaj AppImage…|AppImage ekle…
+Найти AppImage|Find AppImage|Знайти AppImage|AppImage suchen|Chercher AppImage|Buscar AppImage|Buscar AppImage|Trova AppImage|Znajdź AppImage|AppImage ara

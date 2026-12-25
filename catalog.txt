@@ -1,0 +1,24 @@
+canek565|Youtify|Музыкальный плеер и миксы|youtify-linux|||canek565/youtify-site
+canek565|DriverRadar|Драйверы GPU и микрокод|DriverRadar|||canek565/DriverRadar
+canek565|izupro|Практика кода · Linux и Windows|izupro|||canek565/izupro
+canek565|vido|Видео и аудио · Windows|vido|||canek565/vido
+Музыка|Audacious|Лёгкий аудиоплеер|audacious|org.atheme.audacious||audacious-media-player/audacious
+Музыка|Strawberry|Фонотека и интернет-радио|strawberry|org.strawberrymusicplayer.strawberry||strawberrymusicplayer/strawberry
+Музыка|Elisa|Плеер от KDE|elisa|org.kde.elisa||KDE/elisa
+Музыка|Spotify|Музыка и подкасты|spotify|com.spotify.Client|spotify||spotify.com
+Браузеры|Firefox|Веб-браузер Mozilla|firefox|org.mozilla.firefox|||mozilla.org
+Браузеры|Brave|Браузер с защитой данных|brave-browser|com.brave.Browser|brave-bin|brave/brave-browser
+Браузеры|Zen|Вертикальные вкладки|zen-browser|app.zen_browser.zen|zen-browser-bin|zen-browser/desktop
+Браузеры|Chromium|Открытый веб-браузер|chromium|org.chromium.Chromium|||chromium.org
+Творчество|Krita|Цифровая живопись|krita|org.kde.krita||KDE/krita|krita.org|https://krita.org/en/download/
+Творчество|Blender|3D-моделирование|blender|org.blender.Blender|||blender.org
+Творчество|GIMP|Редактор фотографий|gimp|org.gimp.GIMP|||gimp.org
+Творчество|Kdenlive|Видеомонтаж|kdenlive|org.kde.kdenlive||KDE/kdenlive|kdenlive.org|https://kdenlive.org/download/
+Творчество|OBS Studio|Запись экрана и трансляции|obs|com.obsproject.Studio||obsproject/obs-studio
+Творчество|Inkscape|Векторная графика|inkscape|org.inkscape.Inkscape|||inkscape.org|https://inkscape.org/release/
+Инструменты|Kate|Редактор кода от KDE|kate|org.kde.kate||KDE/kate|kate-editor.org|https://kate-editor.org/get-it/
+Инструменты|VSCodium|Редактор с расширениями|codium|com.vscodium.codium|vscodium-bin|VSCodium/vscodium
+Инструменты|Telegram|Чаты и каналы|telegram-desktop|org.telegram.desktop||telegramdesktop/tdesktop
+Инструменты|VLC|Мультимедийный плеер|vlc|org.videolan.VLC|||videolan.org
+Инструменты|KeePassXC|Менеджер паролей|keepassxc|org.keepassxc.KeePassXC||keepassxreboot/keepassxc|keepassxc.org|https://keepassxc.org/download/
+Инструменты|Obsidian|Заметки и связи|obsidian|md.obsidian.Obsidian||obsidianmd/obsidian-releases|obsidian.md|https://obsidian.md/download

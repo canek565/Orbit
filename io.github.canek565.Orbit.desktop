@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit Store
+Comment=Linux application catalog
+Comment[ru]=Каталог приложений Linux
+Exec=orbit-store
+Icon=io.github.canek565.Orbit
+Categories=System;PackageManager;
+Terminal=false
+StartupWMClass=io.github.canek565.Orbit
