@@ -48,8 +48,13 @@ pub fn command(path: &Path) -> Option<Vec<String>> {
     ])
 }
 fn run(program: &str, args: &[&str]) -> Result<(), String> {
-    let status = Command::new(program)
-        .args(args)
+    let mut cmd = vec![program.to_string()];
+    cmd.extend(args.iter().map(|s| s.to_string()));
+    if std::env::var_os("ORBIT_GUI").is_some() {
+        cmd = jobs::prepare(cmd)
+    }
+    let status = Command::new(&cmd[0])
+        .args(&cmd[1..])
         .env("DBX_CONTAINER_MANAGER", "podman")
         .status()
         .map_err(|e| e.to_string())?;
@@ -106,7 +111,7 @@ pub fn install(path: &Path) -> Result<(), String> {
     let r = (|| {
         let file = safe.to_str().ok_or("Неверный путь")?;
         enter(&["sudo", "apt-get", "update"])?;
-        enter(&["sudo", "apt", "install", file])?;
+        enter(&["sudo", "apt", "-y", "install", file])?;
         // Only export launchers belonging to the package just installed.
         enter(&[
             "sh",
@@ -454,11 +459,13 @@ pub fn aur_install(name: &str) -> Result<(), String> {
     {
         run("sudo", &["freshclam"])?
     }
+    println!("Проверка архива через ClamAV…");
     let (ok, msg) = scan(name);
     if !ok {
         return Err(msg);
     }
     println!("{msg}");
+    println!("Загрузка пакетов AUR…");
     run(
         if exists("yay") { "yay" } else { "paru" },
         &["-S", "--needed", name],

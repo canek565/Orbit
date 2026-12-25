@@ -1,5 +1,9 @@
+mod aur_setup;
 mod deb;
 mod downloads;
+mod flatpak_setup;
+mod jobs;
+mod profiles;
 use gtk::{gdk, gio, glib, prelude::*, Box as Panel, Button, Label, Orientation::*};
 use serde_json::Value;
 use std::{fs, path::PathBuf, process::Command};
@@ -122,6 +126,7 @@ fn image(im: gtk::Image, url: String) {
 }
 #[derive(Clone, Copy)]
 struct App {
+    developer: &'static str,
     arch: &'static str,
     cached: &'static str,
     cat: &'static str,
@@ -141,6 +146,7 @@ fn catalog() -> Vec<App> {
             let mut v: Vec<_> = s.split('|').collect();
             v.resize(9, "");
             App {
+                developer: "",
                 arch: "",
                 cached: "",
                 cat: v[0],
@@ -159,18 +165,19 @@ fn catalog() -> Vec<App> {
 impl App {
     fn installed(self) -> bool {
         (!self.arch.is_empty() && installed_arch().contains(self.arch))
+            || (!self.aur.is_empty() && installed_arch().contains(self.aur))
             || exists(self.exe)
             || gio::DesktopAppInfo::new(&format!("{}.desktop", self.exe)).is_some()
             || self.flat_installed()
     }
     fn flat_installed(self) -> bool {
-        !self.flat.is_empty()
+        !profiles::flat_id(self).is_empty()
             && [
                 glib::user_data_dir().join("flatpak/app"),
                 PathBuf::from("/var/lib/flatpak/app"),
             ]
             .iter()
-            .any(|p| p.join(self.flat).join("current").exists())
+            .any(|p| p.join(profiles::flat_id(self)).join("current").exists())
     }
     fn sources(self) -> Vec<&'static str> {
         [
@@ -284,6 +291,34 @@ fn terminal(args: Vec<&'static str>) -> Button {
     terminal_owned(args.into_iter().map(String::from).collect())
 }
 fn terminal_owned(args: Vec<String>) -> Button {
+    let install = args
+        .get(1)
+        .is_some_and(|x| matches!(x.as_str(), "--aur-deb" | "--install-deb" | "install" | "-S"))
+        || (args[0] == "sudo"
+            && args
+                .get(2)
+                .is_some_and(|x| matches!(x.as_str(), "-S" | "install" | "add")))
+        || args[0] == "bash"
+        || (args[0] == "sh"
+            && args
+                .get(2)
+                .is_some_and(|s| s == include_str!("flatpak-setup.sh")));
+    if install && !std::path::Path::new("/.flatpak-info").exists() {
+        let b = Button::with_label(&args.join(" "));
+        b.set_sensitive(exists(if args[0] == "sudo" {
+            "pkexec"
+        } else {
+            &args[0]
+        }));
+        b.connect_clicked(move |_| jobs::start(args.clone()));
+        return b;
+    }
+    if std::path::Path::new("/.flatpak-info").exists() {
+        let cmd = args.join(" ");
+        return button(&format!("⧉   {cmd}"), move || {
+            gdk::Display::default().unwrap().clipboard().set_text(&cmd)
+        });
+    }
     let term = [
         "konsole",
         "gnome-terminal",
@@ -296,12 +331,6 @@ fn terminal_owned(args: Vec<String>) -> Button {
     ]
     .into_iter()
     .find(|x| exists(x));
-    if std::path::Path::new("/.flatpak-info").exists() {
-        let cmd = args.join(" ");
-        return button(&format!("⧉   {cmd}"), move || {
-            gdk::Display::default().unwrap().clipboard().set_text(&cmd)
-        });
-    }
     let b = button(&args.join(" "), {
         let args = args.clone();
         move || {
@@ -497,7 +526,7 @@ fn gallery(p: &Panel, a: App, description: Label) {
 }
 fn pop(stack: &gtk::Stack, target: &str) {
     stack.set_visible_child_name(target);
-    for name in ["viewer", "detail"] {
+    for name in ["viewer", "profile", "detail"] {
         if target == "detail" && name == "detail" {
             continue;
         }
@@ -528,17 +557,10 @@ fn detail(a: App, stack: &gtk::Stack) {
     info.append(&about);
     downloads::platforms(a, &info);
     row.append(&info);
-    let owner = a.repo.split('/').next().unwrap();
-    row.append(&if owner.is_empty() {
-        link(a.site, format!("https://{}", a.site))
-    } else {
-        link(
-            &format!("{}   @{owner}  ↗", tr("Разработчик")),
-            format!("https://github.com/{owner}"),
-        )
-    });
+    row.append(&profiles::creator(a));
     p.append(&row);
     row.add_css_class("card");
+    profiles::remove_controls(&p, a);
     let tags = Panel::new(Horizontal, 6);
     for src in a.sources() {
         tags.append(&label(src, "badge"))
@@ -576,13 +598,6 @@ _=>a.desc}
     section.append(&text);
     p.append(&section);
     p.append(&label("Способы установки", "head"));
-    if a.name == "Youtify" && a.installed() {
-        p.append(&button("Открыть Youtify", || {
-            if let Some(app) = gio::DesktopAppInfo::new("youtify-linux.desktop") {
-                let _ = app.launch(&[], None::<&gio::AppLaunchContext>);
-            }
-        }))
-    }
     if !a.arch.is_empty() {
         p.append(&terminal(vec!["sudo", "pacman", "-S", a.arch]));
     }
@@ -592,11 +607,9 @@ _=>a.desc}
             "Flathub ↗",
             format!("https://flathub.org/apps/{}", a.flat),
         ));
-        r.append(&terminal(if a.flat_installed() {
-            vec!["flatpak", "uninstall", a.flat]
-        } else {
-            vec!["flatpak", "install", "flathub", a.flat]
-        }));
+        if !flatpak_setup::offer(&p) && !a.flat_installed() {
+            r.append(&flatpak_setup::install(&[a.flat]));
+        }
         p.append(&r)
     }
     if !a.aur.is_empty() {
@@ -678,6 +691,9 @@ fn card(a: App) -> Button {
             .ancestor(gtk::Stack::static_type())
             .and_then(|c| c.downcast::<gtk::Stack>().ok())
         {
+            if stack.visible_child_name().as_deref() == Some("profile") {
+                pop(&stack, "list");
+            }
             detail(a, &stack)
         }
     });
@@ -1065,7 +1081,7 @@ fn ui(app: &gtk::Application) {
     side.append(&label(&format!("    v{VERSION}   ·   canek565"), "hint"));
     render(&body, "Главная", "", &css);
     search.connect_search_changed(move |s| render(&body, page.get(), &s.text(), &css));
-    win.set_child(Some(&root));
+    win.set_child(Some(&jobs::mount(&root)));
     win.present();
 }
 fn install_user() -> std::io::Result<()> {
@@ -1314,6 +1330,13 @@ fn extended() -> &'static [App] {
                     }
                 }
                 list.push(App {
+                    developer: save(
+                        root.children()
+                            .find(|n| n.has_tag_name("developer"))
+                            .and_then(|n| n.children().find(|c| c.has_tag_name("name")))
+                            .and_then(|n| n.text())
+                            .unwrap_or(field("developer_name")),
+                    ),
                     arch: if arch { save(id) } else { "" },
                     cached: save(&path),
                     name: save(field("name")),
@@ -1399,6 +1422,9 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         redraw(cat, limit, !select),
     ));
     p.append(&head);
+    if page == "Flatpak" {
+        flatpak_setup::offer(p);
+    }
     let filters = gtk::FlowBox::builder()
         .max_children_per_line(12)
         .min_children_per_line(1)
@@ -1442,9 +1468,10 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
                         batch.remove(&w)
                     }
                     if !ids.is_empty() {
-                        let mut args = vec!["flatpak", "install", "flathub"];
-                        args.extend(ids.iter().copied());
-                        let b = terminal(args);
+                        if flatpak_setup::offer(&batch) {
+                            return;
+                        }
+                        let b = flatpak_setup::install(&ids);
                         b.set_label(&format!("Flatpak   ↓   {}", ids.len()));
                         b.set_tooltip_text(Some(&ids.join("\n")));
                         batch.append(&b)
@@ -1679,13 +1706,16 @@ fn scan(name: &str) -> (bool, String) {
     }
 }
 fn scan_controls(p: &Panel, name: &'static str) {
+    aur_setup::offer(p);
     let status = label(
         "Проверяется только архив AUR. Загрузки скрипта и зависимости не проверяются.",
         "hint",
     );
     status.set_wrap(true);
     p.append(&status);
-    let install = terminal(vec![if exists("yay") { "yay" } else { "paru" }, "-S", name]);
+    let helper = aur_setup::helper();
+    let install = terminal(vec![helper.unwrap_or("yay"), "-S", name]);
+    install.set_visible(helper.is_some() || std::path::Path::new("/.flatpak-info").exists());
     let available = install.is_sensitive();
     install.set_sensitive(false);
     let btn = Button::with_label("Проверить через ClamAV");
@@ -1740,6 +1770,7 @@ fn aur_index() -> Option<&'static Vec<String>> {
 }
 fn aur_page(body: &Panel, q: &str) {
     body.append(&label("AUR", "title"));
+    aur_setup::offer(body);
     let status = label("Загрузка индекса AUR…", "hint");
     body.append(&status);
     let target = Panel::new(Vertical, 8);
@@ -1810,10 +1841,7 @@ fn aur_page(body: &Panel, q: &str) {
                             let r = &d["results"][0];
                             desc.set_text(r["Description"].as_str().unwrap_or(name));
                             if let Some(owner) = r["Maintainer"].as_str().filter(|s| valid(s)) {
-                                info.append(&link(
-                                    &format!("AUR · @{owner} ↗"),
-                                    format!("https://aur.archlinux.org/account/{owner}"),
-                                ))
+                                info.append(&profiles::maintainer(owner))
                             }
                             if let Some(url) =
                                 r["URL"].as_str().filter(|s| s.starts_with("https://"))
@@ -1826,6 +1854,7 @@ fn aur_page(body: &Panel, q: &str) {
                         "AUR · PKGBUILD ↗",
                         format!("https://aur.archlinux.org/packages/{name}"),
                     ));
+                    profiles::pacman(&p, name);
                     scan_controls(&p, name);
                     let sc = gtk::ScrolledWindow::builder().child(&p).build();
                     st.add_named(&sc, Some("detail"));

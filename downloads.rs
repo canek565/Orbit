@@ -264,36 +264,58 @@ fn transfer(
     let tmp = std::env::temp_dir().join(format!("orbit-{}", glib::uuid_string_random()));
     let mut file = fs::File::create_new(&tmp)?;
     let result = (|| {
-        let mut child = Command::new("curl")
-            .args([
-                "-q",
-                "-fsSL",
-                "--proto",
-                "=https",
-                "--max-time",
-                "900",
-                "--max-filesize",
-                "4294967296",
-                url,
-            ])
-            .stdout(Stdio::piped())
-            .spawn()?;
-        let mut buf = [0; 65536];
-        let mut pipe = child.stdout.take().unwrap();
-        let mut total = 0;
-        loop {
-            let n = pipe.read(&mut buf)?;
-            if n == 0 {
-                break;
+        for attempt in 0..3 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_secs(attempt));
+                file.set_len(0)?;
+                std::io::Seek::rewind(&mut file)?;
+                bytes.store(0, std::sync::atomic::Ordering::Relaxed);
             }
-            file.write_all(&buf[..n])?;
-            total += n as u64;
-            bytes.store(total, std::sync::atomic::Ordering::Relaxed)
+            let mut child = Command::new("curl")
+                .args([
+                    "-q",
+                    "-fsSL",
+                    "--proto",
+                    "=https",
+                    "--connect-timeout",
+                    "15",
+                    "--speed-limit",
+                    "128",
+                    "--speed-time",
+                    "40",
+                    "--max-time",
+                    "900",
+                    "--max-filesize",
+                    "4294967296",
+                    url,
+                ])
+                .stdout(Stdio::piped())
+                .spawn()?;
+            let mut buf = [0; 65536];
+            let mut pipe = child.stdout.take().unwrap();
+            let mut total = 0;
+            loop {
+                let n = pipe.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                file.write_all(&buf[..n])?;
+                total += n as u64;
+                bytes.store(total, std::sync::atomic::Ordering::Relaxed)
+            }
+            let status = child.wait()?;
+            if status.success() && size.is_none_or(|n| n == total) {
+                return store(&tmp, dest, kind(&name));
+            }
+            if attempt == 2 || status.code() == Some(22) {
+                return Err(std::io::Error::other(if status.success() {
+                    format!("Неполный файл · {total} байт")
+                } else {
+                    format!("Ошибка загрузки · curl {status}")
+                }));
+            }
         }
-        if !child.wait()?.success() || size.is_some_and(|n| n != total) {
-            return Err(std::io::Error::other("Ошибка загрузки"));
-        }
-        store(&tmp, dest, kind(&name))
+        unreachable!()
     })();
     let _ = fs::remove_file(tmp);
     result
@@ -363,7 +385,15 @@ pub fn download(
             } else {
                 bar.pulse()
             }
-            bar.set_text(Some(&format!("{:.1} MiB", n as f64 / 1048576.)));
+            let mut msg = format!("{:.1} MiB", n as f64 / 1048576.);
+            if let Some(total) = size.filter(|t| *t > 0) {
+                msg.push_str(&format!(
+                    " / {:.1} MiB · {:.0}%",
+                    total as f64 / 1048576.,
+                    bar.fraction() * 100.
+                ))
+            }
+            bar.set_text(Some(&msg));
             glib::ControlFlow::Continue
         });
         let (u, d, bar, b, c, page) = (
@@ -391,7 +421,7 @@ pub fn download(
                             let action = terminal_owned(cmd);
                             action.emit_clicked();
                             if !action.is_sensitive() {
-                                bar.set_text(Some("Файл скачан. Не найден терминал для установки."))
+                                bar.set_text(Some("Файл скачан. Менеджер пакетов недоступен."))
                             }
                         }
                         if let Some(panel) = page.and_then(|w| w.upgrade()) {
