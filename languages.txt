@@ -33,7 +33,7 @@ AppImage  ·  выбрать на сайте разработчика ↗|AppIma
 Музыкальный плеер и миксы|Music player and mixes|Музичний плеєр і мікси|Musikplayer und Mixe|Lecteur de musique|Reproductor de música|Player de música|Lettore musicale|Odtwarzacz muzyki|Müzik çalar
 Драйверы GPU и микрокод|GPU drivers and microcode|Драйвери GPU і мікрокод|GPU-Treiber und Mikrocode|Pilotes GPU et microcode|Drivers GPU y microcódigo|Drivers GPU e microcódigo|Driver GPU e microcodice|Sterowniki GPU i mikrokod|GPU sürücüleri ve mikro kod
 Практика кода · Linux и Windows|Coding · Linux & Windows|Кодування · Linux і Windows|Code · Linux und Windows|Code · Linux et Windows|Código · Linux y Windows|Código · Linux e Windows|Codice · Linux e Windows|Kod · Linux i Windows|Kod · Linux ve Windows
-Видео и аудио · Windows|Video and audio · Windows|Відео й аудіо · Windows|Video und Audio · Windows|Vidéo et audio · Windows|Vídeo y audio · Windows|Vídeo e áudio · Windows|Video e audio · Windows|Wideo i audio · Windows|Video ve ses · Windows
+Видео и аудио|Video and audio|Відео й аудіо|Video und Audio|Vidéo et audio|Vídeo y audio|Vídeo e áudio|Video e audio|Wideo i audio|Video ve ses
 Все|All|Усі|Alle|Tout|Todo|Tudo|Tutte|Wszystkie|Tümü
 Интернет|Internet|Інтернет|Internet|Internet|Internet|Internet|Internet|Internet|İnternet
 Мультимедиа|Media|Медіа|Medien|Médias|Multimedia|Mídia|Media|Multimedia|Medya
@@ -55,3 +55,6 @@ AppImage  ·  выбрать на сайте разработчика ↗|AppIma
 Открыть|Open|Відкрити|Öffnen|Ouvrir|Abrir|Abrir|Apri|Otwórz|Aç
 Добавить AppImage…|Add AppImage…|Додати AppImage…|AppImage hinzufügen…|Ajouter AppImage…|Añadir AppImage…|Adicionar AppImage…|Aggiungi AppImage…|Dodaj AppImage…|AppImage ekle…
 Найти AppImage|Find AppImage|Знайти AppImage|AppImage suchen|Chercher AppImage|Buscar AppImage|Buscar AppImage|Trova AppImage|Znajdź AppImage|AppImage ara
+По алфавиту|Alphabetical|За абеткою|Alphabetisch|Alphabétique|Alfabético|Alfabética|Alfabetico|Alfabetycznie|Alfabetik
+По популярности|Popularity|За популярністю|Beliebtheit|Popularité|Popularidad|Popularidade|Popolarità|Popularność|Popülerlik
+DEB-пакеты|DEB packages|DEB-пакунки|DEB-Pakete|Paquets DEB|Paquetes DEB|Pacotes DEB|Pacchetti DEB|Pakiety DEB|DEB paketleri

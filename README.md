@@ -5,14 +5,39 @@
 
 **Один каталог для приложений Linux**
 
-[Скачать выпуск](https://github.com/canek565/Orbit/releases/latest) · [Установка](#установка) · [Сообщить об ошибке](https://github.com/canek565/Orbit/issues)
+**[↓ Скачать Orbit Store для Linux x86_64](https://github.com/canek565/Orbit/releases/latest/download/orbit-store)** · [Установка](#установка) · [Сообщить об ошибке](https://github.com/canek565/Orbit/issues)
 
 Rust · GTK 4 · 20 тем · 10 языков интерфейса
 </div>
 
+### Запуск одним файлом
+
+Скачайте **[orbit-store](https://github.com/canek565/Orbit/releases/latest/download/orbit-store)**. Откройте свойства файла и разрешите выполнение, затем запустите двойным щелчком. Для запуска из терминала в папке загрузок выполните:
+
+```sh
+chmod +x orbit-store
+./orbit-store
+```
+
+Чтобы добавить приложение в меню «Служебные» вместе со значком, выполните `./orbit-store --install`. Установка действует для текущего пользователя и не требует sudo. Нужны GTK 4, glibc 2.39+ и curl. Для других систем смотрите [варианты установки](#установка).
+
 ![Главная страница Orbit Store](preview.png)
 
-Найдите приложение, сравните источники и откройте скриншоты прямо в магазине. На главной собраны подборки программ и проекты [canek565](https://github.com/canek565) — Youtify, DriverRadar, izupro и vido. Платформа указана в описании. Например, vido предназначен для Windows.
+Найдите приложение, сравните источники и откройте скриншоты прямо в магазине. На главной собраны подборки программ и проекты [canek565](https://github.com/canek565) — Youtify, DriverRadar, izupro и vido. Платформа указана в описании. У vido есть отдельные выпуски для Linux и Windows.
+
+## Установка DEB через Orbit
+
+В разделе DEB нажмите «Найти и установить» рядом с файлом. Orbit читает поле Package из метаданных через dpkg-deb или bsdtar. На Arch проверяет локальную базу pacman и отправляет имя пакета и варианты названия в AUR. Содержимое файла не передаётся. В других системах используются APT, кэш DNF или Zypper в зависимости от доступности. Похожее название не гарантирует, что найдено именно нужное приложение. Перед установкой проверьте источник и версию.
+
+Для AUR кнопка запускает проверку архива рецепта и установку через paru или yay. При отсутствии ClamAV программа предложит установить его и загрузить базы через терминал. При явных зависимостях от DKMS или модулей ядра Orbit не предлагает контейнер. Для остальных программ можно настроить Podman и Distrobox с последующей установкой в Debian 13. Установка через системный менеджер может потребовать подтверждения и пароля.
+
+## Каталог и загрузки
+
+Карточки проверяют до 100 последних выпусков GitHub и ищут файлы для Linux, Windows и macOS отдельно. Данные хранятся в памяти пять минут. Для обновления списка заново откройте карточку. Файлы загружаются в Orbit. Кнопка установки передаёт совместимый файл системному менеджеру для подтверждения.
+
+В разделе «Обзор» список продолжается при прокрутке. Сортировка по популярности использует снимок статистики установок Flathub за месяц на момент сборки. Программы без статистики остаются в конце списка.
+
+В нативной сборке библиотеки ZIP и DEB находятся в `~/Applications/ZIP` и `~/Applications/DEB`. AppImage хранятся в `~/Applications`. ZIP открываются в системном приложении без автоматического запуска кода. На Debian и Ubuntu DEB устанавливаются через APT. На других дистрибутивах используйте кнопку настройки Distrobox и Podman в разделе DEB. Откройте раздел заново после установки зависимостей. Для установки DEB создаётся контейнер Debian 13 с доступом к домашнему каталогу. Драйверы и другие системные компоненты хоста таким способом устанавливать нельзя. Эта функция доступна в нативном Orbit и требует поддержки контейнеров. Ссылки на GitHub ниже относятся к опубликованному выпуску 0.1.3.
 
 ## Как пользоваться
 
@@ -28,20 +53,20 @@ Rust · GTK 4 · 20 тем · 10 языков интерфейса
 
 ## Установка
 
-Сборки выпуска рассчитаны на **x86_64**. Нативные пакеты и ZIP требуют glibc 2.39 или новее, GTK 4, curl и поддержку SVG. При несовместимости библиотек используйте Flatpak или соберите проект на своей системе. Выпуск проверялся на CachyOS. Пакеты других систем пока экспериментальные.
+Сборки выпуска рассчитаны на **x86_64**. Исполняемый файл и нативные пакеты требуют glibc 2.39 или новее, GTK 4, curl и поддержку SVG. При несовместимости библиотек используйте Flatpak или соберите проект на своей системе. Выпуск проверялся на CachyOS. Пакеты других систем пока экспериментальные.
 
 | Система | Скачать | Команда из каталога загрузок |
 | --- | --- | --- |
-| CachyOS, Arch | [Пакет Arch](https://github.com/canek565/Orbit/releases/download/v0.1.0/orbit-store-0.1.0-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./orbit-store-0.1.0-1-x86_64.pkg.tar.zst` |
-| Ubuntu 24.04+, Debian 13+ | [DEB](https://github.com/canek565/Orbit/releases/download/v0.1.0/orbit-store_0.1.0_amd64.deb) | `sudo apt install ./orbit-store_0.1.0_amd64.deb` |
-| Fedora, openSUSE и другие с Flatpak | [Flatpak](https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit-gnome51.flatpak) | `flatpak install --user ./Orbit-gnome51.flatpak` |
-| Запуск без установки | [ZIP](https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit-Linux-x86_64.zip) | `unzip Orbit-Linux-x86_64.zip && chmod +x usr/bin/orbit-store && ./usr/bin/orbit-store` |
+| CachyOS, Arch | [Пакет Arch](https://github.com/canek565/Orbit/releases/download/v0.1.3/orbit-store-0.1.3-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./orbit-store-0.1.3-1-x86_64.pkg.tar.zst` |
+| Ubuntu 24.04+, Debian 13+ | [DEB](https://github.com/canek565/Orbit/releases/download/v0.1.3/orbit-store_0.1.3_amd64.deb) | `sudo apt install ./orbit-store_0.1.3_amd64.deb` |
+| Fedora, openSUSE и другие с Flatpak | [Flatpak](https://github.com/canek565/Orbit/releases/download/v0.1.3/Orbit-gnome51.flatpak) | `flatpak install --user ./Orbit-gnome51.flatpak` |
+| Запуск без установки | [orbit-store](https://github.com/canek565/Orbit/releases/latest/download/orbit-store) | `chmod +x orbit-store && ./orbit-store` |
 
 Для запуска установленной версии найдите Orbit Store в меню или выполните `orbit-store`. Для Flatpak используйте `flatpak run io.github.canek565.Orbit`. В песочнице кнопки команд копируют их в буфер обмена, а доступ к системному каталогу может быть ограничен. Пакет Flatpak распространяется через GitHub. Для сборки варианта AUR есть [PKGBUILD](PKGBUILD), выполните `makepkg -si` рядом с ним. В AUR и Flathub публикации пока нет.
 
 ### Установка по имени пакета
 
-Ниже подключается сторонний репозиторий проекта. Проверяйте ключ перед добавлением. Для Arch доверие к ключу распространяется на весь набор ключей pacman. Если это нежелательно, используйте ZIP.
+Ниже подключается сторонний репозиторий проекта. Проверяйте ключ перед добавлением. Для Arch доверие к ключу распространяется на весь набор ключей pacman. Если это нежелательно, используйте отдельный файл orbit-store.
 
 Сначала скачайте открытый ключ и сверьте отпечаток с автором по независимому каналу.
 
@@ -50,7 +75,7 @@ curl -fL https://github.com/canek565/Orbit/releases/latest/download/orbit.asc -o
 gpg --show-keys --fingerprint orbit.asc
 ```
 
-Отпечаток выпуска 0.1.0 — `D052 2D23 449C 5344 C866 3F95 6854 EC5D 017A 6739`.
+Отпечаток выпуска 0.1.3 — `D052 2D23 449C 5344 C866 3F95 6854 EC5D 017A 6739`.
 
 **Ubuntu и Debian**
 
@@ -89,7 +114,7 @@ sudo pacman -S orbit-store
 
 В настройках выберите тему и язык. Доступны русский, английский, украинский, немецкий, французский, испанский, португальский, итальянский, польский и турецкий. Часть описаний и служебных сообщений остаётся на языке источника или на русском. Настройки хранятся в `~/.config/orbit-store`.
 
-**Обновить приложение** проверяет GitHub Releases и предлагает скачать новую версию. Для установки из репозитория используйте пакетный менеджер. ZIP замените после закрытия программы. Не запускайте Orbit от root.
+**Обновить приложение** проверяет GitHub Releases и предлагает скачать новую версию. Для установки из репозитория используйте пакетный менеджер. Файл orbit-store замените после закрытия программы. Не запускайте Orbit от root.
 
 ## Сборка из исходников
 
@@ -112,8 +137,8 @@ cargo run --release --locked
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-curl -fLO https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit-gnome51.flatpak
-curl -fLO https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit-gnome51.flatpak.sha256
+curl -fLO https://github.com/canek565/Orbit/releases/download/v0.1.3/Orbit-gnome51.flatpak
+curl -fLO https://github.com/canek565/Orbit/releases/download/v0.1.3/Orbit-gnome51.flatpak.sha256
 sha256sum -c Orbit-gnome51.flatpak.sha256 && flatpak install --user ./Orbit-gnome51.flatpak
 flatpak run io.github.canek565.Orbit
 ```

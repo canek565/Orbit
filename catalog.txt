@@ -1,7 +1,7 @@
 canek565|Youtify|Музыкальный плеер и миксы|youtify-linux|||canek565/youtify-site
 canek565|DriverRadar|Драйверы GPU и микрокод|DriverRadar|||canek565/DriverRadar
 canek565|izupro|Практика кода · Linux и Windows|izupro|||canek565/izupro
-canek565|vido|Видео и аудио · Windows|vido|||canek565/vido
+canek565|vido|Видео и аудио|vido|||canek565/vido
 Музыка|Audacious|Лёгкий аудиоплеер|audacious|org.atheme.audacious||audacious-media-player/audacious
 Музыка|Strawberry|Фонотека и интернет-радио|strawberry|org.strawberrymusicplayer.strawberry||strawberrymusicplayer/strawberry
 Музыка|Elisa|Плеер от KDE|elisa|org.kde.elisa||KDE/elisa

@@ -1,3 +1,5 @@
+mod deb;
+mod downloads;
 use gtk::{gdk, gio, glib, prelude::*, Box as Panel, Button, Label, Orientation::*};
 use serde_json::Value;
 use std::{fs, path::PathBuf, process::Command};
@@ -266,7 +268,10 @@ impl App {
                     },
                 )
             } else {
-                let l = label(&self.name[..1], "letter");
+                let l = label(
+                    &self.name.chars().next().unwrap_or('?').to_string(),
+                    "letter",
+                );
                 l.set_size_request(48, 48);
                 l.set_xalign(0.5);
                 return l.upcast();
@@ -276,6 +281,9 @@ impl App {
     }
 }
 fn terminal(args: Vec<&'static str>) -> Button {
+    terminal_owned(args.into_iter().map(String::from).collect())
+}
+fn terminal_owned(args: Vec<String>) -> Button {
     let term = [
         "konsole",
         "gnome-terminal",
@@ -318,7 +326,7 @@ fn terminal(args: Vec<&'static str>) -> Button {
             }
         }
     });
-    if term.is_none() || !exists(args[0]) {
+    if term.is_none() || !exists(&args[0]) {
         b.set_sensitive(false);
         b.set_tooltip_text(Some("Нужен терминал и указанный менеджер пакетов"))
     }
@@ -329,17 +337,17 @@ fn releases(panel: &Panel, repo: &'static str, update: bool) {
     panel.append(&status);
     let weak = panel.downgrade();
     task(
-        move || {
-            json(&format!(
-                "https://api.github.com/repos/{repo}/releases?per_page=10"
-            ))
-        },
+        move || downloads::history(repo),
         move |data| {
             let Some(panel) = weak.upgrade() else { return };
             let Some(items) = data.as_array() else {
                 status.set_text(tr("GitHub недоступен или исчерпан лимит запросов"));
                 return;
             };
+            if !update && downloads::show(&panel, repo, &data) {
+                status.set_text("GitHub");
+                return;
+            }
             let Some(r) = items.iter().find(|v| !update || v["prerelease"] == false) else {
                 status.set_text(tr("Пока нет опубликованных версий"));
                 return;
@@ -355,6 +363,10 @@ fn releases(panel: &Panel, repo: &'static str, update: bool) {
                     return;
                 }
             }
+            if update && downloads::show(&panel, repo, &serde_json::json!([r])) {
+                status.set_text(&format!("Orbit Store   ·   {tag}"));
+                return;
+            }
             status.set_text(&format!("GitHub   ·   {tag}   ↓"));
             let mut count = 0;
             for asset in r["assets"].as_array().into_iter().flatten() {
@@ -363,7 +375,7 @@ fn releases(panel: &Panel, repo: &'static str, update: bool) {
                     asset["browser_download_url"].as_str(),
                 ) {
                     if url.starts_with(&format!("https://github.com/{repo}/releases/download/")) {
-                        let b = link(&format!("↓  {name}"), url.into());
+                        let b = downloads::download(name, url, asset["size"].as_u64(), None);
                         b.set_halign(gtk::Align::Start);
                         panel.append(&b);
                         count += 1
@@ -514,6 +526,7 @@ fn detail(a: App, stack: &gtk::Stack) {
     about.set_wrap(true);
     about.set_max_width_chars(52);
     info.append(&about);
+    downloads::platforms(a, &info);
     row.append(&info);
     let owner = a.repo.split('/').next().unwrap();
     row.append(&if owner.is_empty() {
@@ -542,9 +555,9 @@ fn detail(a: App, stack: &gtk::Stack) {
         match a.name{
 "Kate"=>"Текстовый редактор KDE для работы с кодом и проектами. Открывайте несколько файлов рядом, ищите по всему проекту и редактируйте сразу несколько строк. Kate поддерживает подсветку синтаксиса, Git, языковые серверы и встроенный терминал.",
 "DriverRadar"=>"Проверяйте драйверы видеокарт и микрокод процессора в Linux. DriverRadar показывает устройства PCI, активные драйверы и версии пакетов, а также объясняет причины блокировки обновлений.",
-"Youtify"=>"Плеер для Linux и Windows. Ищите музыку в нескольких сервисах, собирайте плейлисты, слушайте персональные миксы и следите за синхронными текстами песен.",
+"Youtify"=>"Музыкальный плеер. Ищите музыку в нескольких сервисах, собирайте плейлисты, слушайте персональные миксы и следите за синхронными текстами песен.",
 "izupro"=>"Изучайте программирование на практике с помощью задач и небольших проектов. Сохраняйте профиль и продолжайте обучение на Linux или Windows.",
-"vido"=>"Загрузчик видео и аудио для Windows. Поддерживает очереди, историю загрузок, экспорт MP3 и выбор качества видео.",
+"vido"=>"Загрузчик видео и аудио. Поддерживает очереди, историю загрузок, экспорт MP3 и выбор качества видео.",
 _=>a.desc}
     };
     let description = label(content, "normal");
@@ -612,12 +625,18 @@ _=>a.desc}
             "Все выпуски ↗",
             format!("https://github.com/{}/releases", a.repo),
         ));
-        r.append(&link(
-            "↓  ZIP с исходниками",
-            format!("https://github.com/{}/archive/HEAD.zip", a.repo),
-        ));
         p.append(&r);
-        releases(&p, a.repo, false)
+        let assets = Panel::new(Vertical, 8);
+        p.append(&assets);
+        releases(&assets, a.repo, false);
+        let extra = gtk::Expander::new(Some(tr("↓  ZIP с исходниками")));
+        extra.set_child(Some(&downloads::download(
+            &format!("{}-source.zip", a.repo.replace('/', "-")),
+            &format!("https://github.com/{}/archive/HEAD.zip", a.repo),
+            None,
+            None,
+        )));
+        p.append(&extra);
     }
     let sc = gtk::ScrolledWindow::builder().child(&p).build();
     stack.add_named(&sc, Some("detail"));
@@ -676,6 +695,7 @@ fn card(a: App) -> Button {
     d.set_max_width_chars(23);
     d.set_tooltip_text(Some(tr(a.desc)));
     col.append(&d);
+    downloads::platforms(a, &col);
     r.append(&col);
 
     let badges = Panel::new(Horizontal, 5);
@@ -697,8 +717,8 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         aur_page(body, q);
         return;
     }
-    if page == "AppImage" {
-        portable_page(body, q);
+    if matches!(page, "AppImage" | "ZIP" | "DEB") {
+        portable_page(body, q, page);
         return;
     }
     if matches!(page, "Обзор" | "Flatpak" | "Установлено") || page == "Главная" && !q.is_empty()
@@ -982,6 +1002,7 @@ fn ui(app: &gtk::Application) {
         ("AUR", "utilities-terminal"),
         ("GitHub", "folder-remote"),
         ("ZIP", "folder"),
+        ("DEB", "folder"),
         ("AppImage", "application-x-executable"),
         ("Настройки", "preferences-system"),
     ] {
@@ -1047,7 +1068,60 @@ fn ui(app: &gtk::Application) {
     win.set_child(Some(&root));
     win.present();
 }
+fn install_user() -> std::io::Result<()> {
+    let bin = glib::home_dir().join(".local/bin/orbit-store");
+    let data = glib::user_data_dir();
+    let icon = data.join("icons/hicolor/scalable/apps/io.github.canek565.Orbit.svg");
+    let launcher = data.join("applications/io.github.canek565.Orbit.desktop");
+    for path in [&bin, &icon, &launcher] {
+        fs::create_dir_all(path.parent().unwrap())?
+    }
+    let exe = std::env::current_exe()?;
+    if exe != bin {
+        let tmp = bin.with_file_name(format!("orbit-{}", glib::uuid_string_random()));
+        fs::copy(&exe, &tmp)?;
+        fs::rename(tmp, &bin)?;
+    }
+    fs::write(icon, include_bytes!("orbit.svg"))?;
+    let entry = include_str!("io.github.canek565.Orbit.desktop")
+        .replace("Exec=orbit-store", &format!("Exec=\"{}\"", bin.display()));
+    fs::write(launcher, entry)?;
+    println!("Orbit Store · {}", bin.display());
+    Ok(())
+}
 fn main() -> glib::ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--install")) {
+        return match install_user() {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--aur-deb")) {
+        return match deb::aur_install(&std::env::args().nth(2).unwrap_or_default()) {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--install-deb")) {
+        let Some(file) = std::env::args_os().nth(2) else {
+            return glib::ExitCode::FAILURE;
+        };
+        return match deb::install(std::path::Path::new(&file)) {
+            Ok(()) => glib::ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
     glib::set_prgname(Some("io.github.canek565.Orbit"));
     let app = gtk::Application::builder()
         .application_id("io.github.canek565.Orbit")
@@ -1090,6 +1164,7 @@ fn nav_icon(name: &str) -> gtk::Image {
 "Flatpak"=>"M2 7L12 2 22 7V17L12 22 2 17Z M2 7L12 12 22 7 M12 12V22 M7 5L17 10",
 "AUR"=>"M2 21L12 2 22 21 15 18Q12 9 9 18Z M7 11L12 14",
 "GitHub"=>"M9 21V18Q9 16 10 16C2 15 3 8 5 7L5 3 9 5Q12 4 15 5L19 3 19 7C22 11 20 15 14 16Q15 16 15 18V21 M9 19C4 21 6 17 3 17",
+"DEB"=>"M3 7L12 2 21 7V17L12 22 3 17Z M3 7L12 12 21 7 M12 12V22 M8 5L17 10",
 "ZIP"=>"M5 2H15L20 7V22H5Z M15 2V7H20 M10 3H12 M12 6H14 M10 9H12 M12 12H14 M10 15H14V18H10Z",
 "AppImage"=>"M3 7L7 3H17L21 7V20H3Z M3 7H21 M12 10V17 M9 14L12 17 15 14",
 _=>"M2 7H7 M11 7H22 M7 5H11V9H7Z M2 17H13 M17 17H22 M13 15H17V19H13Z"};
@@ -1270,7 +1345,7 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     while let Some(c) = p.first_child() {
         p.remove(&c)
     }
-    let list = extended()
+    let mut list = extended()
         .iter()
         .copied()
         .filter(|a| {
@@ -1288,6 +1363,24 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     title.set_hexpand(true);
     head.append(&title);
     head.append(&label(&format!("{} {}", list.len(), tr("пакетов")), "hint"));
+    let sort = gtk::DropDown::from_strings(&[tr("По алфавиту"), tr("По популярности")]);
+    sort.set_tooltip_text(Some(
+        "Flathub · установки за последний месяц. Без статистики — в конце.",
+    ));
+    sort.set_selected(POPULAR.get() as u32);
+    head.append(&sort);
+    if POPULAR.get() {
+        list.sort_by_key(|a| std::cmp::Reverse(popularity(a.flat)))
+    }
+    let weak = p.downgrade();
+    let query = q.clone();
+    sort.connect_selected_notify(move |s| {
+        POPULAR.set(s.selected() == 1);
+        if let Some(p) = weak.upgrade() {
+            let q = query.clone();
+            glib::idle_add_local_once(move || browse(&p, page, q, cat, 40, select));
+        }
+    });
     let redraw = |filter, n, multi| {
         let w = p.downgrade();
         let query = q.clone();
@@ -1323,43 +1416,48 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     let ids = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let g = grid();
     g.set_max_children_per_line(5);
-    for a in list.iter().take(limit).copied() {
-        let r = Panel::new(Horizontal, 4);
-        let b = card(a);
-        b.set_hexpand(true);
-        r.append(&b);
-        if select && !a.flat.is_empty() {
-            let check = gtk::CheckButton::new();
-            let ids = ids.clone();
-            let batch = batch.clone();
-            check.connect_toggled(move |c| {
-                let mut ids = ids.borrow_mut();
-                if c.is_active() {
-                    ids.push(a.flat)
-                } else {
-                    ids.retain(|id| *id != a.flat)
-                }
-                while let Some(w) = batch.first_child() {
-                    batch.remove(&w)
-                }
-                if !ids.is_empty() {
-                    let mut args = vec!["flatpak", "install", "flathub"];
-                    args.extend(ids.iter().copied());
-                    let b = terminal(args);
-                    b.set_label(&format!("Flatpak   ↓   {}", ids.len()));
-                    b.set_tooltip_text(Some(&ids.join("\n")));
-                    batch.append(&b)
-                }
-            });
-            r.append(&check)
-        }
-        g.insert(&r, -1)
-    }
     p.append(&g);
-    if list.len() > limit && !select {
-        p.append(&button("Показать ещё", redraw(cat, limit + 40, false)))
-    }
-    if list.is_empty() {
+    let empty = list.is_empty();
+    let iter = std::cell::RefCell::new(list.into_iter());
+    let more = Button::new();
+    more.connect_clicked(move |b| {
+        let mut items = iter.borrow_mut();
+        for a in items.by_ref().take(limit) {
+            let r = Panel::new(Horizontal, 4);
+            let b = card(a);
+            b.set_hexpand(true);
+            r.append(&b);
+            if select && !a.flat.is_empty() {
+                let check = gtk::CheckButton::new();
+                let ids = ids.clone();
+                let batch = batch.clone();
+                check.connect_toggled(move |c| {
+                    let mut ids = ids.borrow_mut();
+                    if c.is_active() {
+                        ids.push(a.flat)
+                    } else {
+                        ids.retain(|id| *id != a.flat)
+                    }
+                    while let Some(w) = batch.first_child() {
+                        batch.remove(&w)
+                    }
+                    if !ids.is_empty() {
+                        let mut args = vec!["flatpak", "install", "flathub"];
+                        args.extend(ids.iter().copied());
+                        let b = terminal(args);
+                        b.set_label(&format!("Flatpak   ↓   {}", ids.len()));
+                        b.set_tooltip_text(Some(&ids.join("\n")));
+                        batch.append(&b)
+                    }
+                });
+                r.append(&check)
+            }
+            g.insert(&r, -1)
+        }
+        b.set_sensitive(items.len() > 0)
+    });
+    autoload(p, more);
+    if empty {
         p.append(&label("В каталоге нет совпадений", "hint"))
     }
 }
@@ -1735,10 +1833,9 @@ fn aur_page(body: &Panel, q: &str) {
                 });
                 g.insert(&b, -1)
             }
-            btn.set_visible(iter.len() > 0)
+            btn.set_sensitive(iter.len() > 0)
         });
-        target.append(&more);
-        more.emit_clicked()
+        autoload(&target, more)
     })
 }
 fn appimage(path: &std::path::Path) -> bool {
@@ -1750,21 +1847,10 @@ fn appimage(path: &std::path::Path) -> bool {
         && h.starts_with(b"\x7fELF")
         && (&h[8..] == b"AI\x02" || &h[8..] == b"AI\x01")
 }
-fn import(src: PathBuf, dest: PathBuf) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    if !appimage(&src) {
-        return Err(std::io::Error::other("Неверный формат AppImage"));
-    }
-    fs::create_dir_all(dest.parent().unwrap())?;
-    let mut input = fs::File::open(src)?;
-    let mut file = fs::File::create_new(dest)?;
-    std::io::copy(&mut input, &mut file)?;
-    file.set_permissions(fs::Permissions::from_mode(0o755))
-}
-fn portable_page(p: &Panel, q: &str) {
-    let dir = glib::home_dir().join("Applications");
+fn portable_page(p: &Panel, q: &str, k: &'static str) {
+    let dir = downloads::folder(k);
     let head = Panel::new(Horizontal, 10);
-    let title = label("AppImage", "title");
+    let title = label(if k == "DEB" { "DEB-пакеты" } else { k }, "title");
     title.set_hexpand(true);
     head.append(&title);
     p.append(&head);
@@ -1774,15 +1860,26 @@ fn portable_page(p: &Panel, q: &str) {
     head.append(&button("GitHub…", move || {
         toggle.set_visible(!toggle.is_visible())
     }));
+    if k == "DEB" {
+        deb::notice(p)
+    }
     let status = label(
-        "~/Applications   ·   Запускайте только файлы из доверенных источников.",
+        &format!(
+            "{}   ·   {}",
+            dir.display(),
+            if k == "DEB" && !deb::native() {
+                "Только доверенные пакеты"
+            } else {
+                "Открывайте только файлы из доверенных источников"
+            }
+        ),
         "hint",
     );
     p.append(&status);
     let weak = p.downgrade();
     let folder = dir.clone();
     let msg = status.clone();
-    head.append(&button("Добавить AppImage…", move || {
+    head.append(&button(&format!("Добавить {k}…"), move || {
         let Some(parent) = weak
             .upgrade()
             .and_then(|p| p.root())
@@ -1791,12 +1888,16 @@ fn portable_page(p: &Panel, q: &str) {
             return;
         };
         let d = gtk::FileChooserNative::new(
-            Some("AppImage"),
+            Some(k),
             Some(&parent),
             gtk::FileChooserAction::Open,
             Some("Добавить"),
             Some("Отмена"),
         );
+        let filter = gtk::FileFilter::new();
+        filter.add_pattern(&format!("*.{}", k.to_lowercase()));
+        filter.add_pattern(&format!("*.{k}"));
+        d.add_filter(&filter);
         let w = weak.clone();
         let folder = folder.clone();
         let msg = msg.clone();
@@ -1807,14 +1908,14 @@ fn portable_page(p: &Panel, q: &str) {
                     let w = w.clone();
                     let msg = msg.clone();
                     task(
-                        move || import(src, dest),
+                        move || downloads::store(&src, &dest, k),
                         move |r| match r {
                             Ok(()) => {
                                 if let Some(p) = w.upgrade() {
                                     while let Some(c) = p.first_child() {
                                         p.remove(&c)
                                     }
-                                    portable_page(&p, "")
+                                    portable_page(&p, "", k)
                                 }
                             }
                             Err(e) => msg.set_text(&e.to_string()),
@@ -1833,10 +1934,9 @@ fn portable_page(p: &Panel, q: &str) {
     git.append(&entry);
     let results = Panel::new(Vertical, 6);
     let out = results.clone();
-    let folder = dir.clone();
     let msg = status.clone();
     let w = p.downgrade();
-    git.append(&button("Найти AppImage", move || {
+    git.append(&button(&format!("Найти {k}"), move || {
         let repo = entry
             .text()
             .trim()
@@ -1851,90 +1951,49 @@ fn portable_page(p: &Panel, q: &str) {
             out.remove(&c)
         }
         let out = out.clone();
-        let folder = folder.clone();
-        let msg = msg.clone();
         let w = w.clone();
         task(
             move || {
-                let d = json(&format!(
-                    "https://api.github.com/repos/{repo}/releases/latest"
-                ));
+                let d = downloads::history(&repo);
                 (repo, d)
             },
             move |(repo, d)| {
-                for a in d["assets"].as_array().into_iter().flatten() {
-                    let Some(name) = a["name"]
-                        .as_str()
-                        .filter(|n| valid(n) && n.to_lowercase().ends_with(".appimage"))
-                    else {
-                        continue;
-                    };
-                    let Some(url) = a["browser_download_url"]
-                        .as_str()
-                        .filter(|u| {
+                for r in d.as_array().into_iter().flatten() {
+                    for a in r["assets"].as_array().into_iter().flatten() {
+                        let Some(name) = a["name"].as_str().filter(|n| downloads::kind(n) == k)
+                        else {
+                            continue;
+                        };
+                        let Some(url) = a["browser_download_url"].as_str().filter(|u| {
                             u.starts_with(&format!("https://github.com/{repo}/releases/download/"))
-                        })
-                        .map(String::from)
-                    else {
-                        continue;
-                    };
-                    let dest = folder.join(name);
-                    let msg = msg.clone();
-                    let w = w.clone();
-                    out.append(&button(&format!("↓  {name}"), move || {
-                        msg.set_text("Загрузка…");
-                        let msg = msg.clone();
-                        let w = w.clone();
-                        let dest = dest.clone();
-                        let url = url.clone();
-                        task(
-                            move || -> std::io::Result<()> {
-                                let tmp = std::env::temp_dir()
-                                    .join(format!("orbit-{}", glib::uuid_string_random()));
-                                use std::os::unix::fs::DirBuilderExt;
-                                fs::DirBuilder::new().mode(0o700).create(&tmp)?;
-                                let src = tmp.join("app");
-                                let ok = Command::new("curl")
-                                    .args([
-                                        "-q",
-                                        "-fsSL",
-                                        "--proto",
-                                        "=https",
-                                        "--max-time",
-                                        "900",
-                                        "--max-filesize",
-                                        "4294967296",
-                                        "-o",
-                                    ])
-                                    .arg(&src)
-                                    .arg(url)
-                                    .status()?
-                                    .success();
-                                let r = if ok {
-                                    import(src.clone(), dest)
-                                } else {
-                                    Err(std::io::Error::other("Ошибка загрузки"))
-                                };
-                                let _ = fs::remove_file(src);
-                                let _ = fs::remove_dir(tmp);
-                                r
-                            },
-                            move |r| match r {
-                                Ok(()) => {
-                                    if let Some(p) = w.upgrade() {
-                                        while let Some(c) = p.first_child() {
-                                            p.remove(&c)
-                                        }
-                                        portable_page(&p, "")
-                                    }
-                                }
-                                Err(e) => msg.set_text(&e.to_string()),
-                            },
-                        )
-                    }))
+                        }) else {
+                            continue;
+                        };
+                        out.append(&downloads::download(
+                            name,
+                            url,
+                            a["size"].as_u64(),
+                            Some(w.clone()),
+                        ))
+                    }
+                    if out.first_child().is_some() {
+                        break;
+                    }
                 }
                 if out.first_child().is_none() {
-                    out.append(&label("Нет доступных AppImage в последнем выпуске", "hint"))
+                    out.append(&label(
+                        &format!("{k} · Нет доступных файлов или GitHub недоступен"),
+                        "hint",
+                    ))
+                }
+                if k == "ZIP" {
+                    out.append(&label("Исходный код", "hint"));
+                    out.append(&downloads::download(
+                        &format!("{}-source.zip", repo.replace('/', "-")),
+                        &format!("https://github.com/{repo}/archive/HEAD.zip"),
+                        None,
+                        Some(w.clone()),
+                    ))
                 }
             },
         )
@@ -1944,13 +2003,16 @@ fn portable_page(p: &Panel, q: &str) {
     for item in fs::read_dir(&dir).into_iter().flatten().flatten() {
         let path = item.path();
         let name = item.file_name().to_string_lossy().into_owned();
-        if !name.to_lowercase().contains(&q.to_lowercase()) || !appimage(&path) {
+        if !name.to_lowercase().contains(&q.to_lowercase())
+            || name.starts_with('.')
+            || !downloads::matches_file(&path, k)
+        {
             continue;
         }
         n += 1;
         let row = Panel::new(Horizontal, 10);
         row.add_css_class("card");
-        row.append(&nav_icon("AppImage"));
+        row.append(&nav_icon(k));
         let l = label(&name, "strong");
         l.set_ellipsize(gtk::pango::EllipsizeMode::End);
         l.set_hexpand(true);
@@ -1965,12 +2027,22 @@ fn portable_page(p: &Panel, q: &str) {
         let file = path.clone();
         let msg = status.clone();
         row.append(&button("Открыть", move || {
+            if k != "AppImage" {
+                let uri = gio::File::for_path(&file).uri();
+                open(&uri);
+                return;
+            }
             if let Err(e) = Command::new(&file).spawn() {
                 msg.set_text(&e.to_string())
             }
         }));
+        let group = Panel::new(Vertical, 10);
+        group.append(&row);
+        if k == "DEB" {
+            deb::actions(&row, &group, path.clone())
+        }
         let del = Button::with_label("В корзину");
-        let r = row.downgrade();
+        let r = group.downgrade();
         let msg = status.clone();
         del.connect_clicked(move |b| {
             if b.label().as_deref() != Some("Подтвердить") {
@@ -1987,10 +2059,10 @@ fn portable_page(p: &Panel, q: &str) {
             }
         });
         row.append(&del);
-        p.append(&row)
+        p.append(&group)
     }
     if n == 0 {
-        p.append(&label("Нет файлов AppImage", "hint"))
+        p.append(&label(&format!("Нет файлов {k}"), "hint"))
     }
 }
 #[test]
@@ -2018,4 +2090,41 @@ fn local_catalog() {
         distro()
     );
     assert!(list.iter().any(|a| a.arch == "kate"));
+}
+thread_local! {static POPULAR:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+fn popularity(id: &str) -> Option<u64> {
+    static STATS: std::sync::OnceLock<std::collections::HashMap<String, u64>> =
+        std::sync::OnceLock::new();
+    STATS
+        .get_or_init(|| serde_json::from_str(include_str!("popularity.json")).unwrap_or_default())
+        .get(id)
+        .copied()
+}
+fn autoload(panel: &Panel, trigger: Button) {
+    trigger.emit_clicked();
+    let Some(scroll) = panel
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok())
+    else {
+        return;
+    };
+    let adj = scroll.vadjustment();
+    let weak = panel.downgrade();
+    let marker = Panel::new(Vertical, 0);
+    panel.append(&marker);
+    let mark = marker.downgrade();
+    glib::timeout_add_local(std::time::Duration::from_millis(160), move || {
+        if weak.upgrade().is_none() || mark.upgrade().is_none() || !trigger.is_sensitive() {
+            return glib::ControlFlow::Break;
+        }
+        if adj.page_size() > 0. && adj.value() + adj.page_size() * 2. >= adj.upper() {
+            trigger.emit_clicked()
+        }
+        glib::ControlFlow::Continue
+    });
+}
+#[test]
+fn ranking() {
+    assert!(popularity("org.mozilla.firefox").is_some());
+    assert!(popularity("").is_none())
 }
