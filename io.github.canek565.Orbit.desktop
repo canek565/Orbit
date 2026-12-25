@@ -5,6 +5,6 @@ Comment=Linux application catalog
 Comment[ru]=Каталог приложений Linux
 Exec=orbit-store
 Icon=io.github.canek565.Orbit
-Categories=System;PackageManager;
+Categories=Utility;
 Terminal=false
 StartupWMClass=io.github.canek565.Orbit

@@ -34,7 +34,7 @@ Rust · GTK 4 · 20 тем · 10 языков интерфейса
 | --- | --- | --- |
 | CachyOS, Arch | [Пакет Arch](https://github.com/canek565/Orbit/releases/download/v0.1.0/orbit-store-0.1.0-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./orbit-store-0.1.0-1-x86_64.pkg.tar.zst` |
 | Ubuntu 24.04+, Debian 13+ | [DEB](https://github.com/canek565/Orbit/releases/download/v0.1.0/orbit-store_0.1.0_amd64.deb) | `sudo apt install ./orbit-store_0.1.0_amd64.deb` |
-| Fedora, openSUSE и другие с Flatpak | [Flatpak](https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit.flatpak) | `flatpak install --user ./Orbit.flatpak` |
+| Fedora, openSUSE и другие с Flatpak | [Flatpak](https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit-gnome51.flatpak) | `flatpak install --user ./Orbit-gnome51.flatpak` |
 | Запуск без установки | [ZIP](https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit-Linux-x86_64.zip) | `unzip Orbit-Linux-x86_64.zip && chmod +x usr/bin/orbit-store && ./usr/bin/orbit-store` |
 
 Для запуска установленной версии найдите Orbit Store в меню или выполните `orbit-store`. Для Flatpak используйте `flatpak run io.github.canek565.Orbit`. В песочнице кнопки команд копируют их в буфер обмена, а доступ к системному каталогу может быть ограничен. Пакет Flatpak распространяется через GitHub. Для сборки варианта AUR есть [PKGBUILD](PKGBUILD), выполните `makepkg -si` рядом с ним. В AUR и Flathub публикации пока нет.
@@ -105,3 +105,19 @@ cargo run --release --locked
 На Ubuntu и Debian системные зависимости можно поставить через `sudo apt install build-essential pkg-config libgtk-4-dev librsvg2-common curl git`. Для Arch подойдёт `sudo pacman -S --needed base-devel gtk4 librsvg curl git rust`.
 
 Каталог хранится в [catalog.txt](catalog.txt), переводы — в [languages.txt](languages.txt). Для загрузки значков, изображений и информации о выпусках Orbit обращается к Flathub и GitHub. Значки четырёх проектов canek565 встроены в программу.
+
+## Установка Flatpak из GitHub
+
+Для x86_64 используйте сборку GNOME 51. Если Flathub ещё не подключён, он понадобится для загрузки среды GNOME.
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+curl -fLO https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit-gnome51.flatpak
+curl -fLO https://github.com/canek565/Orbit/releases/download/v0.1.0/Orbit-gnome51.flatpak.sha256
+sha256sum -c Orbit-gnome51.flatpak.sha256 && flatpak install --user ./Orbit-gnome51.flatpak
+flatpak run io.github.canek565.Orbit
+```
+
+## Лицензия
+
+Программный код Orbit Store распространяется по [GNU GPL версии 3](LICENSE) (GPL-3.0-only). Значки сторонних проектов и товарные знаки принадлежат их правообладателям. Код, документация и упаковка Orbit Store созданы с существенным участием ИИ.
