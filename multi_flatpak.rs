@@ -335,7 +335,7 @@ fn build(p: &Panel, entries: Rc<Vec<Item>>, finish: Finish) {
                 {
                     parent.set_sensitive(false);
                 }
-                jobs::flatpak_group(cmds, tr(text), move || {
+                jobs::package_group(cmds, tr(text), move || {
                     if weak.upgrade().is_some_and(|p| p.root().is_some()) {
                         done()
                     }

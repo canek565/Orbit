@@ -99,7 +99,7 @@ fn repo_snapd() -> bool {
                 .is_ok_and(|o| o.status.success())
     })
 }
-fn setup() -> Result<Vec<Vec<String>>, &'static str> {
+pub(super) fn setup() -> Result<Vec<Vec<String>>, &'static str> {
     if std::path::Path::new("/.flatpak-info").exists() {
         return Err("Установка Snap доступна в нативной версии Orbit");
     }
@@ -150,7 +150,7 @@ fn setup() -> Result<Vec<Vec<String>>, &'static str> {
     }
     Ok(steps)
 }
-fn install_command(id: &str, mode: &str) -> Option<Vec<String>> {
+pub(super) fn install_command(id: &str, mode: &str) -> Option<Vec<String>> {
     if !valid_id(id) || !matches!(mode, "strict" | "classic" | "") {
         return None;
     }
@@ -174,7 +174,7 @@ fn snap_commands() {
         .unwrap()
         .contains(&"--classic".into()));
 }
-const CLASSIC_NOTICE: &str =
+pub(super) const CLASSIC_NOTICE: &str =
     "Classic даёт приложению широкий доступ к системе. Продолжайте только если доверяете издателю.";
 fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
     while let Some(c) = p.first_child() {
@@ -190,6 +190,7 @@ fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
     let weak = p.downgrade();
     let more = Button::new();
     let plan = setup();
+    let group = plan.is_ok().then(|| snap_group::Group::mount(p, false));
     more.connect_clicked(move |b| {
         let Some(panel) = weak.upgrade() else { return };
         let mut iter = iter.borrow_mut();
@@ -240,6 +241,13 @@ fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
                 let controls = Panel::new(Vertical, 4);
                 col.append(&controls);
                 snap_library::track(&id, &b, &controls);
+                if let Some(g) = &group {
+                    let check = g.check(&id, &mode);
+                    b.bind_property("visible", &check, "visible")
+                        .sync_create()
+                        .build();
+                    row.prepend(&check);
+                }
                 let confirmed = std::cell::Cell::new(false);
                 let warning = label("", "hint");
                 warning.set_wrap(true);
@@ -248,7 +256,7 @@ fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
                 col.append(&warning);
                 b.connect_clicked(move |button| {
                     if classic && !confirmed.replace(true) {
-                        warning.set_text(CLASSIC_NOTICE);
+                        warning.set_text(tr(CLASSIC_NOTICE));
                         warning.set_visible(true);
                         button.set_label("Разрешить Classic");
                         return;

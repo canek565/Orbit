@@ -34,6 +34,7 @@ mod reviews;
 mod revisions;
 mod rollback;
 mod safety;
+mod snap_group;
 mod snap_library;
 mod snaps;
 mod system;

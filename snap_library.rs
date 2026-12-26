@@ -186,16 +186,24 @@ pub fn refresh() {
                 return;
             }
             exp.set_expanded(expanded || !q.is_empty());
+            let group = snap_group::Group::mount(&list, true);
             for (id, pkg) in apps {
-                card(&list, &id, pkg, launchers.remove(&id))
+                card(&list, &id, pkg, launchers.remove(&id), &group)
             }
         },
     );
 }
-fn card(list: &Panel, id: &str, pkg: Versions, app: Option<gio::DesktopAppInfo>) {
+fn card(
+    list: &Panel,
+    id: &str,
+    pkg: Versions,
+    app: Option<gio::DesktopAppInfo>,
+    group: &snap_group::Group,
+) {
     let card = Panel::new(Vertical, 6);
     card.add_css_class("card");
     let row = Panel::new(Horizontal, 6);
+    row.append(&group.check(id, ""));
     let title = label(id, "strong");
     title.set_hexpand(true);
     row.append(&title);

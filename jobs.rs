@@ -164,7 +164,7 @@ pub fn remote(cmd: Vec<String>, finish: impl Fn() + 'static) {
 pub fn install_snap(commands: Vec<Vec<String>>, id: &str) {
     run(commands, format!("Snap · {id}"), false, || {})
 }
-pub fn flatpak_group(commands: Vec<Vec<String>>, action: &str, finish: impl Fn() + 'static) {
+pub fn package_group(commands: Vec<Vec<String>>, action: &str, finish: impl Fn() + 'static) {
     if !commands.is_empty() {
         run(commands, action.into(), true, finish)
     }
