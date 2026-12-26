@@ -165,6 +165,9 @@ pub fn owner(path: &std::path::Path) -> Option<(&'static str, String)> {
 pub fn local(p: &Panel, a: App) {
     if !a.local_image.is_empty() {
         let file = PathBuf::from(a.local_image);
+        if !file.is_file() {
+            return;
+        }
         let row = Panel::new(Horizontal, 8);
         let launch = Button::with_label(tr("Запустить"));
         launch.add_css_class("primary");
@@ -184,7 +187,7 @@ pub fn local(p: &Panel, a: App) {
             match gio::File::for_path(&file).trash(None::<&gio::Cancellable>) {
                 Ok(_) => {
                     launchers::remove(&file);
-                    b.parent().unwrap().set_visible(false)
+                    live_actions::refresh()
                 }
                 Err(e) => b.set_label(&e.to_string()),
             }

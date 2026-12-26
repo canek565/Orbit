@@ -382,6 +382,30 @@ impl Row {
                 self.job.report,
                 self.job.dest.display()
             ));
+            if let Some(origin) = self.origin.upgrade() {
+                let path = self.job.dest.clone();
+                let kind = downloads::kind(&path.file_name().unwrap().to_string_lossy());
+                if matches!(kind, "AppImage" | "Executable") {
+                    if let Some(parent) = origin.parent().and_then(|w| w.downcast::<Panel>().ok()) {
+                        let weak = origin.downgrade();
+                        live_actions::bind(&parent, move |p| {
+                            let Some(b) = weak.upgrade() else { return };
+                            let present = path.is_file() && !path.is_symlink();
+                            b.set_visible(!present);
+                            b.set_sensitive(!present);
+                            if present {
+                                inventory::local(
+                                    p,
+                                    App {
+                                        local_image: inventory::save(&path.to_string_lossy()),
+                                        ..App::default()
+                                    },
+                                );
+                            }
+                        });
+                    }
+                }
+            }
             dismiss_completed(&self.close);
             if let Some(panel) = self.page.take().and_then(|p| p.upgrade()) {
                 let k = downloads::kind(&self.job.dest.file_name().unwrap().to_string_lossy());
@@ -445,7 +469,7 @@ impl Row {
                     let path = self.job.dest.clone();
                     task(
                         move || launchers::appimage(&path).map(|_| launchers::refresh()),
-                        |_| inventory::reset(),
+                        |_| live_actions::refresh(),
                     );
                 }
                 self.pause.set_visible(false);
@@ -562,7 +586,7 @@ pub fn offer(path: PathBuf) -> bool {
                 close.set_sensitive(true);
                 match r {
                     Ok(()) => {
-                        inventory::reset();
+                        live_actions::refresh();
                         b.set_visible(false);
                         label.set_text(tr("Готово"));
                         dismiss_completed(&close);

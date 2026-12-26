@@ -39,31 +39,87 @@ fn parse(text: &str) -> BTreeMap<String, Versions> {
     out.retain(|_, pkg| pkg.active.is_some());
     out
 }
+fn desktop_apps() -> BTreeMap<String, gio::DesktopAppInfo> {
+    let mut launchers = BTreeMap::new();
+    if let Ok(files) = std::fs::read_dir("/var/lib/snapd/desktop/applications") {
+        for f in files.flatten() {
+            let Some(app) = gio::DesktopAppInfo::from_filename(f.path()) else {
+                continue;
+            };
+            if !app.should_show() {
+                continue;
+            }
+            if let Some(id) = app
+                .string("X-SnapInstanceName")
+                .map(|s| s.to_string())
+                .or_else(|| {
+                    f.file_name()
+                        .to_str()?
+                        .split_once('_')
+                        .map(|p| p.0.to_owned())
+                })
+            {
+                launchers.entry(id).or_insert(app);
+            }
+        }
+    }
+    launchers
+}
+type Binding = (String, glib::WeakRef<Button>, String, glib::WeakRef<Panel>);
 thread_local! {
     static INSTALLED:std::cell::RefCell<std::collections::BTreeSet<String>>=Default::default();
-    static BUTTONS:std::cell::RefCell<Vec<(String,glib::WeakRef<Button>,String)>>=Default::default();
+    static LAUNCHERS:std::cell::RefCell<BTreeMap<String,gio::DesktopAppInfo>>=Default::default();
+    static BUTTONS:std::cell::RefCell<Vec<Binding>>=Default::default();
     static VIEW:std::cell::RefCell<Option<(glib::WeakRef<Panel>,String)>>=const{std::cell::RefCell::new(None)};
 }
-fn sync_button(b: &Button, id: &str, caption: &str) {
+fn sync_button(b: &Button, id: &str, caption: &str, controls: &Panel) {
     let installed = INSTALLED.with_borrow(|set| set.contains(id));
     b.set_sensitive(!installed);
+    b.set_visible(!installed);
+    controls.set_visible(installed);
+    while let Some(child) = controls.first_child() {
+        controls.remove(&child)
+    }
+    if installed {
+        let confirm = Panel::new(Vertical, 4);
+        let actions = Panel::new(Horizontal, 5);
+        if let Some(app) = LAUNCHERS.with_borrow(|map| map.get(id).cloned()) {
+            let weak = confirm.downgrade();
+            let launch = button("Запустить", move || {
+                if let Err(e) = app.launch(&[], None::<&gio::AppLaunchContext>) {
+                    if let Some(c) = weak.upgrade() {
+                        c.set_visible(true);
+                        c.append(&label(&e.to_string(), "hint"))
+                    }
+                }
+            });
+            launch.add_css_class("primary");
+            actions.append(&launch);
+        }
+        actions.append(&action(id, "refresh", None, &confirm));
+        actions.append(&action(id, "remove", None, &confirm));
+        controls.append(&actions);
+        controls.append(&confirm);
+    }
     b.set_label(if installed {
         tr("Установлено")
     } else {
         caption
     });
 }
-pub fn track(id: &str, b: &Button) {
+pub fn track(id: &str, b: &Button, controls: &Panel) {
     let caption = b.label().unwrap_or_default().to_string();
-    sync_button(b, id, &caption);
-    BUTTONS.with_borrow_mut(|all| all.push((id.to_string(), b.downgrade(), caption)));
+    sync_button(b, id, &caption, controls);
+    BUTTONS.with_borrow_mut(|all| {
+        all.push((id.to_string(), b.downgrade(), caption, controls.downgrade()))
+    });
 }
 fn sync_catalog(apps: &BTreeMap<String, Versions>) {
     INSTALLED.with_borrow_mut(|set| *set = apps.keys().cloned().collect());
     BUTTONS.with_borrow_mut(|all| {
-        all.retain(|(id, weak, caption)| {
-            if let Some(b) = weak.upgrade() {
-                sync_button(&b, id, caption);
+        all.retain(|(id, weak, caption, holder)| {
+            if let (Some(b), Some(c)) = (weak.upgrade(), holder.upgrade()) {
+                sync_button(&b, id, caption, &c);
                 true
             } else {
                 false
@@ -116,6 +172,8 @@ pub fn refresh() {
                     return;
                 }
             };
+            let mut launchers = desktop_apps();
+            LAUNCHERS.with_borrow_mut(|m| *m = launchers.clone());
             sync_catalog(&apps);
             apps.retain(|id, _| id.contains(&q));
             exp.set_label(Some(&format!(
@@ -128,29 +186,6 @@ pub fn refresh() {
                 return;
             }
             exp.set_expanded(expanded || !q.is_empty());
-            let mut launchers = BTreeMap::new();
-            if let Ok(files) = std::fs::read_dir("/var/lib/snapd/desktop/applications") {
-                for f in files.flatten() {
-                    let Some(app) = gio::DesktopAppInfo::from_filename(f.path()) else {
-                        continue;
-                    };
-                    if !app.should_show() {
-                        continue;
-                    }
-                    if let Some(id) = app
-                        .string("X-SnapInstanceName")
-                        .map(|s| s.to_string())
-                        .or_else(|| {
-                            f.file_name()
-                                .to_str()?
-                                .split_once('_')
-                                .map(|p| p.0.to_owned())
-                        })
-                    {
-                        launchers.entry(id).or_insert(app);
-                    }
-                }
-            }
             for (id, pkg) in apps {
                 card(&list, &id, pkg, launchers.remove(&id))
             }
@@ -169,7 +204,7 @@ fn card(list: &Panel, id: &str, pkg: Versions, app: Option<gio::DesktopAppInfo>)
     msg.set_visible(false);
     if let Some(app) = app {
         let err = msg.clone();
-        row.append(&button("Открыть", move || {
+        row.append(&button("Запустить", move || {
             if let Err(e) = app.launch(&[], None::<&gio::AppLaunchContext>) {
                 err.set_text(&e.to_string());
                 err.set_visible(true)
@@ -273,13 +308,16 @@ fn revisions() {
 fn install_state() {
     gtk::init().unwrap();
     let b = Button::with_label("Install");
-    track("demo", &b);
+    let controls = Panel::new(Vertical, 4);
+    track("demo", &b, &controls);
     assert!(b.is_sensitive());
     sync_catalog(&parse("demo 1.2 100 latest/stable test -"));
     assert!(!b.is_sensitive());
+    assert!(controls.first_child().is_some());
     sync_catalog(&parse(""));
     assert!(b.is_sensitive());
     assert_eq!(b.label().as_deref(), Some("Install"));
+    assert!(controls.first_child().is_none());
     let panel = Panel::new(Vertical, 4);
     let rollback = action("demo", "revert", Some((17, "2.4 · r17".into())), &panel);
     rollback.emit_clicked();

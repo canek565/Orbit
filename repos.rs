@@ -100,6 +100,24 @@ fn lookup(m: &str, q: &str) -> Result<Vec<(String, String)>, String> {
     }
     Ok(parse(m, &String::from_utf8_lossy(&output.stdout)))
 }
+fn installed_names(m: &str) -> Result<std::collections::HashSet<String>, String> {
+    let out = if m == "apt" {
+        maintenance::read("dpkg-query", &["-W", "-f=${db:Status-Status} ${Package}\n"])?
+    } else {
+        maintenance::read("rpm", &["-qa", "--qf", "%{NAME}\n"])?
+    };
+    Ok(out
+        .lines()
+        .filter_map(|s| {
+            if m == "apt" {
+                s.strip_prefix("installed ")
+            } else {
+                Some(s)
+            }
+        })
+        .map(String::from)
+        .collect())
+}
 pub fn page(p: &Panel, k: &str, q: &str) {
     let m = match k {
         "Snap" => return snaps::page(p, q),
@@ -142,22 +160,44 @@ pub fn page(p: &Panel, k: &str, q: &str) {
                     Err(e) => status.set_text(&e),
                     Ok(items) => {
                         status.set_text(&format!("{q}  ·  {}", items.len()));
-                        for (name, desc) in items {
-                            let row = Panel::new(Horizontal, 10);
-                            row.add_css_class("card");
-                            pad(&row, 10);
-                            let text = Panel::new(Vertical, 3);
-                            text.set_hexpand(true);
-                            for (s, c) in [(&name, "strong"), (&desc, "hint")] {
-                                let l = label(s, c);
-                                l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                                l.set_max_width_chars(58);
-                                text.append(&l)
-                            }
-                            row.append(&text);
-                            row.append(&install(command(m, &name)));
-                            rows.append(&row)
-                        }
+                        let items = std::rc::Rc::new(items);
+                        live_actions::bind(&rows, move |block| {
+                            let items = items.clone();
+                            let target = block.downgrade();
+                            task(
+                                move || installed_names(m),
+                                move |installed| {
+                                    let Some(rows) = target.upgrade() else { return };
+                                    if let Err(msg) = &installed {
+                                        rows.append(&label(msg, "hint"))
+                                    }
+                                    for (name, desc) in items.iter() {
+                                        let row = Panel::new(Horizontal, 10);
+                                        row.add_css_class("card");
+                                        pad(&row, 10);
+                                        let text = Panel::new(Vertical, 3);
+                                        text.set_hexpand(true);
+                                        for (s, c) in [(name, "strong"), (desc, "hint")] {
+                                            let l = label(s, c);
+                                            l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                                            l.set_max_width_chars(58);
+                                            text.append(&l)
+                                        }
+                                        row.append(&text);
+                                        if installed.as_ref().is_ok_and(|set| set.contains(name)) {
+                                            if m == "apt" {
+                                                profiles::deb(&text, name)
+                                            } else {
+                                                profiles::rpm_package(&text, m, name)
+                                            }
+                                        } else {
+                                            row.append(&install(command(m, name)))
+                                        }
+                                        rows.append(&row)
+                                    }
+                                },
+                            );
+                        });
                     }
                 }
             },

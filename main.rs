@@ -17,6 +17,7 @@ mod inventory;
 mod jobs;
 mod launchers;
 mod library;
+mod live_actions;
 mod maintenance;
 mod portable_settings;
 mod profiles;
@@ -350,7 +351,7 @@ fn terminal_owned(args: Vec<String>) -> Button {
     }) || (args[0] == "sudo"
         && args
             .get(2)
-            .is_some_and(|x| matches!(x.as_str(), "-S" | "install" | "add")))
+            .is_some_and(|x| matches!(x.as_str(), "-S" | "install" | "add" | "-R" | "remove")))
         || args[0] == "bash"
         || (args[0] == "sh"
             && args
@@ -674,6 +675,7 @@ fn pop(stack: &gtk::Stack, target: &str) {
     }
 }
 fn detail(a: App, stack: &gtk::Stack) {
+    inventory::reset();
     let p = Panel::new(Vertical, 14);
     pad(&p, 24);
     let weak = stack.downgrade();
@@ -698,13 +700,13 @@ fn detail(a: App, stack: &gtk::Stack) {
     let actions = Panel::new(Vertical, 6);
     actions.set_valign(gtk::Align::Center);
     actions.append(&profiles::creator(a));
-    recommend::append(&actions, a);
+    live_actions::bind(&actions, move |panel| recommend::append(panel, a));
     actions.append(&library::favorite(a));
     collection::control(&actions, a);
     row.append(&actions);
     p.append(&row);
     row.add_css_class("card");
-    profiles::remove_controls(&p, a);
+    live_actions::bind(&p, move |panel| profiles::remove_controls(panel, a));
     let tags = Panel::new(Horizontal, 6);
     for src in a.sources() {
         tags.append(&label(src, "badge"))
@@ -788,33 +790,37 @@ _=>a.desc}
     if !a.sources().is_empty() {
         p.append(&label("Способы установки", "head"));
     }
-    if !a.arch.is_empty() {
-        p.append(&terminal(vec!["sudo", "pacman", "-S", a.arch]));
-    }
-    if !a.flat.is_empty() {
-        let r = Panel::new(Horizontal, 10);
-        r.append(&link(
-            "Flathub ↗",
-            format!("https://flathub.org/apps/{}", a.flat),
-        ));
-        if !flatpak_setup::offer(&p) && !a.flat_installed() {
-            r.append(&flatpak_setup::install(&[a.flat]));
+    live_actions::bind(&p, move |p| {
+        if !a.arch.is_empty() && !inventory::arch(a.arch) {
+            p.append(&terminal(vec!["sudo", "pacman", "-S", a.arch]));
         }
-        p.append(&r);
+        if !a.flat.is_empty() {
+            let r = Panel::new(Horizontal, 10);
+            r.append(&link(
+                "Flathub ↗",
+                format!("https://flathub.org/apps/{}", a.flat),
+            ));
+            if !a.flat_installed() && !flatpak_setup::offer(p) {
+                r.append(&flatpak_setup::install(&[a.flat]));
+            }
+            p.append(&r);
+        }
+        if !a.aur.is_empty() && !inventory::arch(a.aur) {
+            let r = Panel::new(Horizontal, 10);
+            r.append(&link(
+                "AUR ↗",
+                format!("https://aur.archlinux.org/packages/{}", a.aur),
+            ));
+            p.append(&r);
+            scan_controls(p, a.aur);
+            p.append(&label(
+                "Только Arch и совместимые системы. Проверьте PKGBUILD перед сборкой.",
+                "hint",
+            ))
+        }
+    });
+    if !a.flat.is_empty() {
         safety::permissions(&p, a.flat)
-    }
-    if !a.aur.is_empty() {
-        let r = Panel::new(Horizontal, 10);
-        r.append(&link(
-            "AUR ↗",
-            format!("https://aur.archlinux.org/packages/{}", a.aur),
-        ));
-        p.append(&r);
-        scan_controls(&p, a.aur);
-        p.append(&label(
-            "Только Arch и совместимые системы. Проверьте PKGBUILD перед сборкой.",
-            "hint",
-        ))
     }
     if !a.portable.is_empty() {
         p.append(&link(
@@ -2312,8 +2318,13 @@ fn aur_page(body: &Panel, q: &str) {
                         "AUR · PKGBUILD ↗",
                         format!("https://aur.archlinux.org/packages/{name}"),
                     ));
-                    profiles::pacman(&p, name);
-                    scan_controls(&p, name);
+                    live_actions::bind(&p, move |panel| {
+                        if inventory::arch(name) {
+                            profiles::pacman(panel, name)
+                        } else {
+                            scan_controls(panel, name)
+                        }
+                    });
                     let sc = gtk::ScrolledWindow::builder()
                         .overlay_scrolling(false)
                         .child(&p)

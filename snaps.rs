@@ -237,7 +237,9 @@ fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
                     tr("Установить")
                 });
                 b.add_css_class("primary");
-                snap_library::track(&id, &b);
+                let controls = Panel::new(Vertical, 4);
+                col.append(&controls);
+                snap_library::track(&id, &b, &controls);
                 let confirmed = std::cell::Cell::new(false);
                 let warning = label("", "hint");
                 warning.set_wrap(true);

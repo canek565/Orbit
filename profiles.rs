@@ -350,11 +350,17 @@ pub fn deb(p: &Panel, id: &str) {
     );
 }
 pub fn rpm(p: &Panel, tool: &str, id: &str, d: gio::DesktopAppInfo) {
+    rpm_actions(p, tool, id, vec![d.upcast()]);
+}
+pub fn rpm_package(p: &Panel, tool: &str, id: &str) {
+    rpm_actions(p, tool, id, package_apps("rpm", "-ql", id))
+}
+fn rpm_actions(p: &Panel, tool: &str, id: &str, apps: Vec<gio::AppInfo>) {
     confirm(
         p,
         &format!("{tool} · {id}"),
         terminal_owned(vec!["sudo".into(), tool.into(), "remove".into(), id.into()]),
-        vec![d.upcast()],
+        apps,
         Some(vec!["sudo".into(), tool.into(), "update".into(), id.into()]),
     );
 }
@@ -414,7 +420,7 @@ pub fn remove_controls(p: &Panel, a: App) {
                         return;
                     }
                 }
-                b.parent().unwrap().parent().unwrap().set_visible(false)
+                live_actions::refresh()
             });
             confirm(p, &target, action, apps, None)
         }
