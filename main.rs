@@ -1,4 +1,5 @@
 mod appearance;
+mod arch_store;
 mod aur_setup;
 mod background;
 mod collection;
@@ -1013,6 +1014,10 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         library::history(body, q);
         return;
     }
+    if page == "Pacman" {
+        arch_store::page(body, q);
+        return;
+    }
     if page == "AUR" {
         aur_page(body, q);
         return;
@@ -1329,6 +1334,7 @@ fn ui(app: &gtk::Application) {
         ("Обновления", "view-refresh"),
         ("Система", "computer"),
         ("Flatpak", "folder"),
+        ("Pacman", "folder"),
         ("AUR", "utilities-terminal"),
         ("GitHub", "folder-remote"),
         ("GitLab", "folder-remote"),
@@ -1341,6 +1347,11 @@ fn ui(app: &gtk::Application) {
         ("AppImage", "application-x-executable"),
         ("Настройки", "preferences-system"),
     ] {
+        if name == "Pacman"
+            && (!exists("pacman") || std::path::Path::new("/.flatpak-info").exists())
+        {
+            continue;
+        }
         if name == "APT" && !deb::native() {
             continue;
         }
@@ -1586,7 +1597,7 @@ fn nav_icon(name: &str) -> gtk::Image {
 "Обзор"=>"M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z",
 "Установлено"=>"M21 12A9 9 0 1 1 12 3Q15 3 17 4 M8 11L12 15 21 5",
 "Обновления"=>"M4 10A8 8 0 0 1 19 8L20 9 M20 4V9H15 M20 14A8 8 0 0 1 5 16L4 15H9 M4 15V20",
-"Flatpak"=>"M2 7L12 2 22 7V17L12 22 2 17Z M2 7L12 12 22 7 M12 12V22 M7 5L17 10",
+"Pacman"|"Flatpak"=>"M2 7L12 2 22 7V17L12 22 2 17Z M2 7L12 12 22 7 M12 12V22 M7 5L17 10",
 "AUR"=>"M2 21L12 2 22 21 15 18Q12 9 9 18Z M7 11L12 14",
 "GitLab"=>"M12 22L2 14 5 3 8 10H16L19 3 22 14Z M8 10L12 22 16 10",
 "Codeberg"=>"M2 17A10 10 0 1 1 22 17L12 6Z M12 6L17 20 22 17",
