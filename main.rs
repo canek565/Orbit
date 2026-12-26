@@ -74,6 +74,7 @@ fn theme(css: &gtk::CssProvider, i: usize) {
     let fg = if i >= 18 { "202437" } else { "f3f6ff" };
     css.load_from_data(&format!("button.chip{{padding:5px 11px;border-radius:18px;min-height:20px;}} searchentry{{padding:6px 12px;}} headerbar{{background:#{bg};color:#{fg};}} .letter{{background:#4946a6;color:white;font-size:22px;border-radius:14px;}} window,.base{{background:#{bg};color:#{fg};}}
 label{{color:inherit;}} button,entry,.side,.card{{background:#{c};color:#{fg};border:1px solid alpha(#{fg},.09);border-radius:14px;padding:11px;box-shadow:none;text-shadow:none;}}
+.card.operation{{padding:4px 9px;}} .operation button{{padding:4px 9px;min-height:22px;}}
 button:checked,button:hover,button.selected{{background:alpha(#{a},.18);border-color:#{a};color:#{a};}}
 button.nav,button.selected{{padding:8px 11px;}}button.nav{{background:transparent;border-color:transparent;}}button.nav:hover{{background:alpha(#{a},.10);}}
 .side{{border-radius:0;padding:12px 9px;}} .side scrollbar.vertical,.side scrollbar.vertical trough,.side scrollbar.vertical slider{{min-width:4px;padding:0;margin:0;border:0;}} .side scrollbar.vertical slider{{background:alpha(#{fg},.17);min-height:28px;}} .side scrollbar.vertical slider:hover{{background:alpha(#{a},.75);}} .side button.nav,.side button.selected{{padding:5px 10px;min-height:20px;}} .hero{{background:linear-gradient(115deg,#{left},#{right});color:white;padding:18px;border-radius:20px;}}
@@ -1104,16 +1105,18 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         {
             continue;
         }
-        if !format!(
-            "{} {} {} {} {}",
-            a.name,
-            tr(a.desc),
-            tr(a.cat),
-            a.flat,
-            a.repo
-        )
-        .to_lowercase()
-        .contains(&q.to_lowercase())
+        if !a.aur.contains(&package_query(q))
+            && !format!(
+                "{} {} {} {} {} {}",
+                a.aur,
+                a.name,
+                tr(a.desc),
+                tr(a.cat),
+                a.flat,
+                a.repo
+            )
+            .to_lowercase()
+            .contains(&q.to_lowercase())
         {
             continue;
         }
@@ -1709,12 +1712,14 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
             && (cat == "Все" || category(*a) == cat)
             && discover::matches(page, *a)
     };
+    let package = package_query(&q);
     let mut list = source
         .iter()
         .copied()
         .filter(|a| {
             base(a)
                 && (q.is_empty()
+                    || a.aur.contains(&package)
                     || format!("{} {} {} {} {}", a.name, a.flat, a.repo, tr(a.desc), a.arch)
                         .to_lowercase()
                         .contains(&q))
@@ -2149,6 +2154,39 @@ fn scan_controls(p: &Panel, name: &'static str) {
         p.append(&terminal(vec!["sudo", "freshclam"]))
     }
 }
+fn package_query(input: &str) -> String {
+    let q = input.trim().to_lowercase();
+    let compact = q.replace([' ', '-', '_'], "");
+    for prefix in ["ириум", "ириун", "irium", "iriun"] {
+        if let Some(tail) = compact.strip_prefix(prefix) {
+            return match tail {
+                "" => "iriun".into(),
+                "вебкам" | "вебкама" | "вебкамера" | "вебкамеры" | "webcam" | "webcambin" => {
+                    "iriunwebcam".into()
+                }
+                _ => q,
+            };
+        }
+    }
+    q
+}
+#[test]
+fn iriun_search() {
+    let a = catalog()
+        .into_iter()
+        .find(|a| a.name == "Iriun Webcam")
+        .unwrap();
+    for q in [
+        "Ириум вебкам",
+        "ириун",
+        "Iriun Webcam",
+        "iriunwebcam-bin",
+        "ириум вебкама",
+    ] {
+        assert!(a.aur.contains(&package_query(q)));
+    }
+    assert_eq!(package_query("Visual Studio"), "visual studio");
+}
 fn aur_page(body: &Panel, q: &str) {
     body.append(&label("AUR", "title"));
     aur_setup::offer(body);
@@ -2157,7 +2195,7 @@ fn aur_page(body: &Panel, q: &str) {
     let target = Panel::new(Vertical, 8);
     body.append(&target);
     let w = target.downgrade();
-    let query = q.to_lowercase();
+    let query = package_query(q);
     task(feeds::aur, move |names| {
         let Some(target) = w.upgrade() else { return };
         let Some(names) = names else {

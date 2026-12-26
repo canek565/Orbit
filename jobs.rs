@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 thread_local! {
- static PANEL: Panel = Panel::new(Vertical,6);
+ static PANEL: Panel = Panel::new(Vertical,2);
  static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 pub fn mount(root: &Panel) -> Panel {
@@ -18,7 +18,8 @@ pub fn mount(root: &Panel) -> Panel {
     root.set_vexpand(true);
     outer.append(root);
     PANEL.with(|p| {
-        pad(p, 12);
+        pad(p, 4);
+        p.add_css_class("operation");
         p.add_css_class("card");
         p.set_visible(false);
         outer.append(p)
@@ -384,6 +385,12 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
                     inventory::reset();
 
                     title.set_text("Готово");
+                    let done = row.downgrade();
+                    glib::timeout_add_local_once(Duration::from_secs(2), move || {
+                        if let Some(panel) = done.upgrade().and_then(|r| r.parent()) {
+                            panel.set_visible(false)
+                        }
+                    });
                     bar.set_fraction(1.);
                     if batch {
                         step.set_text(&format!("Обновлено · {total}"));

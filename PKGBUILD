@@ -20,7 +20,7 @@ provides=("orbit-store=$pkgver")
 conflicts=('orbit-store')
 options=('!strip' '!debug')
 source=("$url/releases/download/v$pkgver/orbit-store-$pkgver-1-x86_64.pkg.tar.zst")
-sha256sums=('9b2d91377e977857f508eb3e26e0070bb44c532999739046d3631050a0ad3b7d')
+sha256sums=('02503cbd91d7ea72e0f9490561a020cab0593d232ebc90f27c01c078f03d6a65')
 
 package() {
   local id=io.github.canek565.Orbit

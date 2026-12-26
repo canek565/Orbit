@@ -21,3 +21,4 @@ canek565|vido|Видео и аудио|vido|||canek565/vido
 Инструменты|VLC|Мультимедийный плеер|vlc|org.videolan.VLC|||videolan.org
 Инструменты|KeePassXC|Менеджер паролей|keepassxc|org.keepassxc.KeePassXC||keepassxreboot/keepassxc|keepassxc.org|https://keepassxc.org/download/
 Инструменты|Obsidian|Заметки и связи|obsidian|md.obsidian.Obsidian||obsidianmd/obsidian-releases|obsidian.md|https://obsidian.md/download
+Мультимедиа|Iriun Webcam|Используйте смартфон как веб-камеру|iriunwebcam||iriunwebcam-bin||iriun.com

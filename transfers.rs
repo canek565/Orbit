@@ -225,7 +225,20 @@ struct Row {
 thread_local! {
 static QUEUE:RefCell<Vec<Row>>=const{RefCell::new(vec![])};
 static ROWS:Panel=Panel::new(Vertical,5);
-static DRAWER:gtk::ScrolledWindow=gtk::ScrolledWindow::builder().min_content_height(86).max_content_height(208).propagate_natural_height(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+static DRAWER:gtk::ScrolledWindow=gtk::ScrolledWindow::builder().min_content_height(44).max_content_height(132).propagate_natural_height(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+}
+fn dismiss_completed(close: &Button) {
+    let weak = close.downgrade();
+    glib::timeout_add_local_once(std::time::Duration::from_secs(2), move || {
+        if let Some(row) = weak
+            .upgrade()
+            .and_then(|b| b.parent())
+            .and_then(|p| p.downcast::<Panel>().ok())
+            .filter(|r| r.parent().is_some())
+        {
+            remove(&row);
+        }
+    });
 }
 fn remove(row: &Panel) {
     ROWS.with(|p| {
@@ -257,6 +270,7 @@ pub fn enqueue(
     }
     let row = Panel::new(Horizontal, 8);
     row.add_css_class("card");
+    row.add_css_class("operation");
     let name = label(&dest.file_name().unwrap().to_string_lossy(), "strong");
     name.set_max_width_chars(22);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
@@ -368,6 +382,7 @@ impl Row {
                 self.job.report,
                 self.job.dest.display()
             ));
+            dismiss_completed(&self.close);
             if let Some(panel) = self.page.take().and_then(|p| p.upgrade()) {
                 let k = downloads::kind(&self.job.dest.file_name().unwrap().to_string_lossy());
                 if panel
@@ -491,6 +506,7 @@ pub fn offer(path: PathBuf) -> bool {
     }
     let row = Panel::new(Horizontal, 8);
     row.add_css_class("card");
+    row.add_css_class("operation");
     let l = label(name, "strong");
     l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     l.set_hexpand(true);
@@ -549,6 +565,7 @@ pub fn offer(path: PathBuf) -> bool {
                         inventory::reset();
                         b.set_visible(false);
                         label.set_text(tr("Готово"));
+                        dismiss_completed(&close);
                         if let Some(cmd) = cmd {
                             jobs::start(cmd)
                         } else if k == "DEB" {
