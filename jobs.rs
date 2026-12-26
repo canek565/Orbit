@@ -164,6 +164,11 @@ pub fn remote(cmd: Vec<String>, finish: impl Fn() + 'static) {
 pub fn install_snap(commands: Vec<Vec<String>>, id: &str) {
     run(commands, format!("Snap · {id}"), false, || {})
 }
+pub fn flatpak_group(commands: Vec<Vec<String>>, action: &str, finish: impl Fn() + 'static) {
+    if !commands.is_empty() {
+        run(commands, action.into(), true, finish)
+    }
+}
 pub fn batch(commands: Vec<Vec<String>>, finish: impl Fn() + 'static) {
     if !commands.is_empty() {
         run(commands, "Обновления".into(), true, finish)
@@ -190,6 +195,11 @@ fn sequence<T>(
     Ok(())
 }
 fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn() + 'static) {
+    let batch_title = if summary == "Обновления" {
+        tr("Обновить").to_owned()
+    } else {
+        summary.clone()
+    };
     PANEL.with(|panel| {
         if BUSY.with(|b| b.replace(true)) {
             panel.append(&label(
@@ -340,7 +350,7 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
             let buffer = log.buffer();
             for (name, success) in progress.try_iter() {
                 if let Some(ok) = success {
-                    library::record(&format!("Обновить · {name}"), ok);
+                    library::record(&format!("{batch_title} · {name}"), ok);
                     inventory::reset()
                 } else {
                     step.set_text(&name);
@@ -396,7 +406,7 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
                     });
                     bar.set_fraction(1.);
                     if batch {
-                        step.set_text(&format!("Обновлено · {total}"));
+                        step.set_text(&format!("{} · {total}", tr("Готово")));
                         last.set_text("Очередь завершена")
                     } else {
                         last.set_text("Операция успешно завершена")

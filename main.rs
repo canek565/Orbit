@@ -19,6 +19,7 @@ mod launchers;
 mod library;
 mod live_actions;
 mod maintenance;
+mod multi_flatpak;
 mod portable_settings;
 mod profiles;
 mod projects;
@@ -1920,7 +1921,7 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
             let query = q.clone();
             ratings::sort(&mut list, SORT_MODE.get() == 3, move || {
                 if let (Some(sort), Some(p)) = (weak.upgrade(), body.upgrade()) {
-                    if matches!(sort.selected(), 2 | 3) && sort.is_ancestor(&p) {
+                    if !select && matches!(sort.selected(), 2 | 3) && sort.is_ancestor(&p) {
                         browse(&p, page, query, cat, limit, select)
                     }
                 }
@@ -1985,9 +1986,16 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     if fuzzy && !list.is_empty() {
         p.append(&label("Возможно, вы искали", "head"))
     }
-    let batch = Panel::new(Vertical, 0);
-    p.append(&batch);
-    let ids = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    if select {
+        multi_flatpak::show(
+            p,
+            list,
+            page == "Установлено",
+            count,
+            redraw(cat, limit, false),
+        );
+        return;
+    }
     let g = grid();
     g.set_max_children_per_line(if LIST_VIEW.get() { 1 } else { 5 });
     p.append(&g);
@@ -1999,41 +2007,10 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     more.connect_clicked(move |b| {
         let mut items = iter.borrow_mut();
         for group in items.by_ref().take(limit) {
-            let a = group
-                .iter()
-                .find(|a| !a.flat.is_empty())
-                .copied()
-                .unwrap_or(group[0]);
             let r = Panel::new(Horizontal, 4);
             let b = group_card(group);
             b.set_hexpand(true);
             r.append(&b);
-            if select && !a.flat.is_empty() {
-                let check = gtk::CheckButton::new();
-                let ids = ids.clone();
-                let batch = batch.clone();
-                check.connect_toggled(move |c| {
-                    let mut ids = ids.borrow_mut();
-                    if c.is_active() {
-                        ids.push(a.flat)
-                    } else {
-                        ids.retain(|id| *id != a.flat)
-                    }
-                    while let Some(w) = batch.first_child() {
-                        batch.remove(&w)
-                    }
-                    if !ids.is_empty() {
-                        if flatpak_setup::offer(&batch) {
-                            return;
-                        }
-                        let b = flatpak_setup::install(&ids);
-                        b.set_label(&format!("Flatpak   ↓   {}", ids.len()));
-                        b.set_tooltip_text(Some(&ids.join("\n")));
-                        batch.append(&b)
-                    }
-                });
-                r.append(&check)
-            }
             g.insert(&r, -1)
         }
         b.set_sensitive(items.len() > 0)

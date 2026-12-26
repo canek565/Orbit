@@ -37,7 +37,7 @@ chmod +x orbit-store
 
 В разделе «Обзор» список продолжается при прокрутке. Сортировка по популярности использует снимок статистики установок Flathub за месяц на момент сборки. Программы без статистики остаются в конце списка.
 
-В нативной сборке библиотеки ZIP и DEB находятся в `~/Applications/ZIP` и `~/Applications/DEB`. AppImage хранятся в `~/Applications`. ZIP открываются в системном приложении без автоматического запуска кода. На Debian и Ubuntu DEB устанавливаются через APT. На других дистрибутивах используйте кнопку настройки Distrobox и Podman в разделе DEB. Откройте раздел заново после установки зависимостей. Для установки DEB создаётся контейнер Debian 13 с доступом к домашнему каталогу. Драйверы и другие системные компоненты хоста таким способом устанавливать нельзя. Эта функция доступна в нативном Orbit и требует поддержки контейнеров. Ссылки на GitHub ниже относятся к опубликованному выпуску 1.3.4.
+В нативной сборке библиотеки ZIP и DEB находятся в `~/Applications/ZIP` и `~/Applications/DEB`. AppImage хранятся в `~/Applications`. ZIP открываются в системном приложении без автоматического запуска кода. На Debian и Ubuntu DEB устанавливаются через APT. На других дистрибутивах используйте кнопку настройки Distrobox и Podman в разделе DEB. Откройте раздел заново после установки зависимостей. Для установки DEB создаётся контейнер Debian 13 с доступом к домашнему каталогу. Драйверы и другие системные компоненты хоста таким способом устанавливать нельзя. Эта функция доступна в нативном Orbit и требует поддержки контейнеров. Ссылки на GitHub ниже относятся к опубликованному выпуску 1.3.5.
 
 ## Как пользоваться
 
@@ -57,9 +57,9 @@ chmod +x orbit-store
 
 | Система | Скачать | Команда из каталога загрузок |
 | --- | --- | --- |
-| CachyOS, Arch | [Пакет Arch](https://github.com/canek565/Orbit/releases/download/v1.3.4/orbit-store-1.3.4-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./orbit-store-1.3.4-1-x86_64.pkg.tar.zst` |
-| Ubuntu 24.04+, Debian 13+ | [DEB](https://github.com/canek565/Orbit/releases/download/v1.3.4/orbit-store_1.3.4_amd64.deb) | `sudo apt install ./orbit-store_1.3.4_amd64.deb` |
-| Fedora, openSUSE и другие с Flatpak | [Flatpak](https://github.com/canek565/Orbit/releases/download/v1.3.4/Orbit-gnome51.flatpak) | `flatpak install --user ./Orbit-gnome51.flatpak` |
+| CachyOS, Arch | [Пакет Arch](https://github.com/canek565/Orbit/releases/download/v1.3.5/orbit-store-1.3.5-1-x86_64.pkg.tar.zst) | `sudo pacman -U ./orbit-store-1.3.5-1-x86_64.pkg.tar.zst` |
+| Ubuntu 24.04+, Debian 13+ | [DEB](https://github.com/canek565/Orbit/releases/download/v1.3.5/orbit-store_1.3.5_amd64.deb) | `sudo apt install ./orbit-store_1.3.5_amd64.deb` |
+| Fedora, openSUSE и другие с Flatpak | [Flatpak](https://github.com/canek565/Orbit/releases/download/v1.3.5/Orbit-gnome51.flatpak) | `flatpak install --user ./Orbit-gnome51.flatpak` |
 | Запуск без установки | [orbit-store](https://github.com/canek565/Orbit/releases/latest/download/orbit-store) | `chmod +x orbit-store && ./orbit-store` |
 
 Для запуска установленной версии найдите Orbit Store в меню или выполните `orbit-store`. Для Flatpak используйте `flatpak run io.github.canek565.Orbit`. В песочнице кнопки команд копируют их в буфер обмена, а доступ к системному каталогу может быть ограничен. Пакет Flatpak распространяется через GitHub. Для сборки варианта AUR есть [PKGBUILD](PKGBUILD), выполните `makepkg -si` рядом с ним. В AUR и Flathub публикации пока нет.
@@ -75,7 +75,7 @@ curl -fL https://github.com/canek565/Orbit/releases/latest/download/orbit.asc -o
 gpg --show-keys --fingerprint orbit.asc
 ```
 
-Отпечаток выпуска 1.3.4 — `D052 2D23 449C 5344 C866 3F95 6854 EC5D 017A 6739`.
+Отпечаток выпуска 1.3.5 — `D052 2D23 449C 5344 C866 3F95 6854 EC5D 017A 6739`.
 
 **Ubuntu и Debian**
 
@@ -137,8 +137,8 @@ cargo run --release --locked
 
 ```sh
 flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-curl -fLO https://github.com/canek565/Orbit/releases/download/v1.3.4/Orbit-gnome51.flatpak
-curl -fLO https://github.com/canek565/Orbit/releases/download/v1.3.4/Orbit-gnome51.flatpak.sha256
+curl -fLO https://github.com/canek565/Orbit/releases/download/v1.3.5/Orbit-gnome51.flatpak
+curl -fLO https://github.com/canek565/Orbit/releases/download/v1.3.5/Orbit-gnome51.flatpak.sha256
 sha256sum -c Orbit-gnome51.flatpak.sha256 && flatpak install --user ./Orbit-gnome51.flatpak
 flatpak run io.github.canek565.Orbit
 ```
@@ -336,3 +336,11 @@ Orbit проверяет публичные репозитории canek565 пр
 Раскройте «Моя оценка» в карточке, выберите от одной до пяти звёзд и при желании напишите отзыв. Нажмите «Сохранить». Записи доступны в «Избранном» под «Мои оценки и отзывы». Там можно искать по тексту, менять и удалять записи. В «Обзоре» появилась сортировка «По моим оценкам».
 
 Записи хранятся на этом устройстве и не влияют на общедоступный рейтинг GNOME ODRS.
+
+## Групповые операции Flatpak
+
+В нативной версии Orbit откройте «Flatpak» или «Обзор» и нажмите «Выбрать». В разделе «Доступно» можно установить сразу несколько программ из Flathub. В разделе «Установлено» можно обновить или удалить выбранные копии. Этот режим доступен и через «Установлено» → «Выбрать».
+
+Каждая копия указана отдельно с идентификатором, архитектурой, веткой и областью установки. «Только мои» отмечает все пользовательские копии текущей выборки и снимает отметки с системных. «Сбросить» очищает выбор.
+
+Перед запуском проверьте список и нажмите «Подтвердить». При изменении отметок старое подтверждение закрывается. Удаление не запрашивает очистку данных приложений. Очередь выполняется последовательно и останавливается при ошибке. Уже выполненные действия сохраняются.

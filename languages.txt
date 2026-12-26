@@ -198,3 +198,9 @@ Wine запускает программы Windows с доступом к ваш
 Сохранить|Save|Зберегти|Speichern|Enregistrer|Guardar|Salvar|Salva|Zapisz|Kaydet
 Сохранено|Saved|Збережено|Gespeichert|Enregistré|Guardado|Salvo|Salvato|Zapisano|Kaydedildi
 Удалено|Deleted|Видалено|Gelöscht|Supprimé|Eliminado|Excluído|Eliminato|Usunięto|Silindi
+Для меня|Just me|Для мене|Für mich|Pour moi|Para mí|Para mim|Per me|Dla mnie|Benim için
+Для всех пользователей|All users|Для всіх користувачів|Alle Benutzer|Tous les utilisateurs|Todos los usuarios|Todos os usuários|Tutti gli utenti|Wszyscy użytkownicy|Tüm kullanıcılar
+Доступно|Available|Доступно|Verfügbar|Disponibles|Disponibles|Disponíveis|Disponibili|Dostępne|Kullanılabilir
+Удаляются только отмеченные приложения. Данные приложений сохраняются.|Only selected applications will be removed. Their data will be kept.|Видаляються лише вибрані програми. Їхні дані зберігаються.|Nur ausgewählte Apps werden entfernt. Ihre Daten bleiben erhalten.|Seules les applications sélectionnées seront supprimées. Leurs données seront conservées.|Solo se eliminarán las aplicaciones seleccionadas. Sus datos se conservarán.|Só os aplicativos selecionados serão removidos. Os dados serão mantidos.|Verranno rimosse solo le app selezionate. I dati verranno conservati.|Usunięte zostaną tylko wybrane aplikacje. Ich dane pozostaną.|Yalnızca seçili uygulamalar kaldırılacak. Verileri korunacak.
+Только мои|Only mine|Лише мої|Nur meine|Les miennes|Solo mías|Só meus|Solo mie|Tylko moje|Yalnızca benimkiler
+Выбрано|Selected|Вибрано|Ausgewählt|Sélection|Selección|Seleção|Selezione|Wybrano|Seçilen
