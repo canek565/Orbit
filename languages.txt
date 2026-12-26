@@ -172,3 +172,8 @@ Wine запускает программы Windows с доступом к ваш
 Эмуляторы|Emulators|Емулятори|Emulatoren|Émulateurs|Emuladores|Emuladores|Emulatori|Emulatory|Emülatörler
 Проверить совместимость|Check compatibility|Перевірити сумісність|Kompatibilität prüfen|Vérifier la compatibilité|Comprobar compatibilidad|Verificar compatibilidade|Verifica compatibilità|Sprawdź zgodność|Uyumluluğu kontrol et
 Ярлыки и значки уже актуальны|Shortcuts and icons are up to date|Ярлики та значки вже актуальні|Starter und Symbole sind aktuell|Raccourcis et icônes à jour|Accesos e iconos actualizados|Atalhos e ícones atualizados|Collegamenti e icone aggiornati|Skróty i ikony są aktualne|Kısayollar ve simgeler güncel
+Мой каталог|My catalog|Мій каталог|Mein Katalog|Mon catalogue|Mi catálogo|Meu catálogo|Il mio catalogo|Mój katalog|Kataloğum
++ В мой каталог|+ Add to my catalog|+ До мого каталогу|+ Zum Katalog|+ À mon catalogue|+ A mi catálogo|+ Ao meu catálogo|+ Al mio catalogo|+ Do katalogu|+ Kataloğuma ekle
+Убрать из каталога|Remove from catalog|Прибрати з каталогу|Aus Katalog entfernen|Retirer du catalogue|Quitar del catálogo|Remover do catálogo|Rimuovi dal catalogo|Usuń z katalogu|Katalogdan çıkar
+Добавить GitHub|Add GitHub repo|Додати GitHub|GitHub hinzufügen|Ajouter GitHub|Añadir GitHub|Adicionar GitHub|Aggiungi GitHub|Dodaj GitHub|GitHub ekle
+Начать сейчас|Start now|Почати зараз|Jetzt starten|Démarrer maintenant|Iniciar ahora|Iniciar agora|Avvia ora|Rozpocznij teraz|Şimdi başlat

@@ -9,13 +9,13 @@ pub(super) fn read(name: &str) -> Vec<String> {
         .and_then(|d| serde_json::from_slice(&d).ok())
         .unwrap_or_default()
 }
-fn write(name: &str, lines: &[String]) -> Result<(), String> {
+pub(super) fn write(name: &str, lines: &[String]) -> Result<(), String> {
     let path = file(name);
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     glib::file_set_contents(path, &serde_json::to_vec(lines).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
 }
-fn key(a: App) -> String {
+pub(super) fn key(a: App) -> String {
     for (prefix, id) in [
         ("git", a.repo),
         ("flat", a.flat),

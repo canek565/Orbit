@@ -57,7 +57,15 @@ fn percent(line: &str) -> Option<f64> {
         .ok()?;
     (n <= 100).then_some(n as f64 / 100.)
 }
-fn execute(args: Vec<String>, tx: mpsc::Sender<String>) -> Result<(), String> {
+fn interruptible(args: &[String]) -> bool {
+    args.first().is_some_and(|p| p == "flatpak")
+        && args
+            .get(1)
+            .is_some_and(|v| matches!(v.as_str(), "install" | "update"))
+        && args.iter().any(|v| v == "--user")
+}
+fn execute(args: Vec<String>, tx: mpsc::Sender<String>, stop: &AtomicBool) -> Result<(), String> {
+    let can_interrupt = interruptible(&args);
     let a = prepare(args);
     let mut command = if a[0] == "OrbitWine" {
         let _ = tx.send("Проверка установщика Windows…".into());
@@ -67,6 +75,9 @@ fn execute(args: Vec<String>, tx: mpsc::Sender<String>) -> Result<(), String> {
         c.args(&a[1..]);
         c
     };
+    if stop.load(Ordering::SeqCst) {
+        return Err("Отменено до запуска".into());
+    }
     let mut child = command
         .env("PAGER", "cat")
         .env("GIT_PAGER", "cat")
@@ -106,8 +117,23 @@ fn execute(args: Vec<String>, tx: mpsc::Sender<String>) -> Result<(), String> {
     let err = child.stderr.take().unwrap();
     let other = tx.clone();
     let t = std::thread::spawn(move || read(err, other));
-    read(child.stdout.take().unwrap(), tx);
-    let status = child.wait().map_err(|e| e.to_string())?;
+    let stdout = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || read(stdout, tx));
+    let mut sent = false;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        if can_interrupt && !sent && stop.load(Ordering::SeqCst) {
+            // This worker exclusively owns and reaps the child. Never signal privileged installers.
+            sent = true;
+            if unsafe { libc::kill(child.id() as i32, libc::SIGINT) } != 0 {
+                sent = false
+            }
+        }
+        std::thread::sleep(Duration::from_millis(80))
+    };
+    let _ = reader.join();
     let _ = t.join();
     if status.success() {
         Ok(())
@@ -206,14 +232,32 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
 
         let total = commands.len();
         let stop = Arc::new(AtomicBool::new(false));
-        let cancel = Button::with_label("Остановить после текущего");
-        cancel.set_visible(total > 1);
-        let flag = stop.clone();
-        cancel.connect_clicked(move |b| {
-            flag.store(true, Ordering::Relaxed);
-            b.set_sensitive(false)
+        let cancel = Button::with_label(tr("Отменить"));
+        let now = Button::with_label(tr("Начать сейчас"));
+        let (permit, gate) = mpsc::channel();
+        let start = permit.clone();
+        let early = std::rc::Rc::new(std::cell::Cell::new(false));
+        let clicked = early.clone();
+        now.connect_clicked(move |b| {
+            b.set_visible(false);
+            clicked.set(true);
+            let _ = start.send(true);
         });
+        let flag = stop.clone();
+        let abort = permit.clone();
+        cancel.connect_clicked(move |b| {
+            flag.store(true, Ordering::SeqCst);
+            let _ = abort.send(false);
+            b.set_sensitive(false);
+            b.set_label("Остановка…")
+        });
+        row.append(&now);
         row.append(&cancel);
+        let waiting = std::time::Instant::now();
+        let (mode, activity) = mpsc::channel();
+        let requested = stop.clone();
+        let mut pending = true;
+        last.set_text(&summary);
         let step = label("", "strong");
         step.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         step.set_max_width_chars(58);
@@ -224,6 +268,10 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
         let (tx, rx) = mpsc::channel();
         let (done, result) = mpsc::channel();
         std::thread::spawn(move || {
+            if gate.recv() != Ok(true) || stop.load(Ordering::SeqCst) {
+                let _ = done.send(Err("Отменено до запуска".into()));
+                return;
+            }
             let mut changed = false;
             let mut icons = false;
             let result = sequence(commands, &stop, |index, args| {
@@ -236,8 +284,9 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
                 if batch {
                     let _ = status.send((format!("{index} / {total}   {name}"), None));
                 }
-                let result = execute(args, tx.clone());
-                if batch {
+                let _ = mode.send(interruptible(&args));
+                let result = execute(args, tx.clone(), &stop);
+                if batch && (result.is_ok() || !stop.load(Ordering::SeqCst)) {
                     let _ = status.send((name, Some(result.is_ok())));
                 }
                 if result.is_ok() {
@@ -254,6 +303,35 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
         });
         let mut pulse = true;
         glib::timeout_add_local(Duration::from_millis(120), move || {
+            if pending {
+                let left = 5u64.saturating_sub(waiting.elapsed().as_secs());
+                if left == 0 || early.get() || requested.load(Ordering::SeqCst) {
+                    pending = false;
+                    now.set_visible(false);
+                    if left == 0 {
+                        let _ = permit.send(true);
+                    }
+                    bar.set_fraction(0.);
+                    title.set_text("Подготовка…")
+                } else {
+                    title.set_text(&format!("Начало через {left} с"));
+                    bar.set_fraction(waiting.elapsed().as_secs_f64() / 5.);
+                    return glib::ControlFlow::Continue;
+                }
+            }
+            for can_stop in activity.try_iter() {
+                if !requested.load(Ordering::SeqCst) {
+                    cancel.set_visible(can_stop || total > 1);
+                    cancel.set_label(if can_stop {
+                        "Остановить"
+                    } else {
+                        "Остановить после текущего"
+                    });
+                    if !can_stop && total == 1 {
+                        title.set_text("Выполнение операции")
+                    }
+                }
+            }
             let result_now = result.try_recv();
             let buffer = log.buffer();
             for (name, success) in progress.try_iter() {
@@ -313,6 +391,16 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
                     } else {
                         last.set_text("Операция успешно завершена")
                     }
+                }
+                Ok(Err(reason)) if requested.load(Ordering::SeqCst) => {
+                    inventory::reset();
+                    title.set_text("Отменено");
+                    last.set_text(if reason == "Отменено до запуска" {
+                        "Установщик не запущен"
+                    } else {
+                        "Очередь остановлена. Уже завершённые операции сохранены."
+                    });
+                    bar.set_fraction(0.);
                 }
                 other => {
                     if !batch {
@@ -382,4 +470,51 @@ fn queue_order() {
         Ok(())
     })
     .is_ok())
+}
+#[test]
+fn cancel_before_spawn() {
+    let file = std::env::temp_dir().join(glib::uuid_string_random().as_str());
+    let (tx, _) = mpsc::channel();
+    assert!(execute(
+        vec!["touch".into(), file.display().to_string()],
+        tx,
+        &AtomicBool::new(true)
+    )
+    .is_err());
+    assert!(!file.exists());
+    assert!(interruptible(&[
+        "flatpak".into(),
+        "install".into(),
+        "--user".into()
+    ]));
+    assert!(!interruptible(&[
+        "flatpak".into(),
+        "update".into(),
+        "--system".into()
+    ]));
+    assert!(!interruptible(&[
+        "sudo".into(),
+        "pacman".into(),
+        "-Syu".into()
+    ]));
+}
+#[test]
+#[ignore]
+fn cancel_button() {
+    gtk::init().unwrap();
+    let file = std::env::temp_dir().join(glib::uuid_string_random().as_str());
+    start(vec!["touch".into(), file.display().to_string()]);
+    PANEL.with(|p| {
+        let row = p.first_child().unwrap().next_sibling().unwrap();
+        let b = row.last_child().unwrap().downcast::<Button>().unwrap();
+        assert_eq!(b.label().as_deref(), Some(tr("Отменить")));
+        b.emit_clicked()
+    });
+    let until = std::time::Instant::now() + Duration::from_secs(3);
+    while busy() && std::time::Instant::now() < until {
+        glib::MainContext::default().iteration(false);
+        std::thread::sleep(Duration::from_millis(10))
+    }
+    assert!(!busy());
+    assert!(!file.exists())
 }

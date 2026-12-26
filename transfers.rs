@@ -36,6 +36,7 @@ struct FileJob {
     stopped: bool,
     digest: String,
     report: String,
+    release_at: Option<Instant>,
     checking: Option<std::sync::mpsc::Receiver<io::Result<String>>>,
 }
 impl FileJob {
@@ -51,6 +52,7 @@ impl FileJob {
             stopped: false,
             digest: String::new(),
             report: String::new(),
+            release_at: None,
             checking: None,
         }
     }
@@ -115,11 +117,24 @@ impl FileJob {
         Ok(())
     }
     fn poll(&mut self) -> io::Result<bool> {
+        if let Some(at) = self.release_at {
+            if Instant::now() < at {
+                return Ok(false);
+            }
+            return self.publish();
+        }
         if let Some(rx) = &self.checking {
             match rx.try_recv() {
                 Ok(result) => self.report = result?,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(false),
                 Err(_) => return Err(Error::other("Проверка прервана")),
+            }
+            if matches!(
+                downloads::kind(&self.dest.file_name().unwrap().to_string_lossy()),
+                "AppImage" | "Executable"
+            ) {
+                self.release_at = Some(Instant::now() + Duration::from_secs(5));
+                return Ok(false);
             }
             return self.publish();
         }
@@ -385,6 +400,19 @@ impl Row {
         }
         *occupied = true;
         match self.job.poll() {
+            Ok(false) if self.job.release_at.is_some() => {
+                self.pause.set_visible(false);
+                let left = self
+                    .job
+                    .release_at
+                    .unwrap()
+                    .saturating_duration_since(Instant::now())
+                    .as_secs()
+                    + 1;
+                self.bar
+                    .set_text(Some(&format!("Добавление через {left} с")));
+                self.bar.set_fraction(1.);
+            }
             Ok(false) if self.job.checking.is_some() => {
                 self.pause.set_visible(false);
                 self.bar.set_text(Some(tr("Проверка файла…")));
@@ -593,4 +621,20 @@ fn failed_verification_never_publishes() {
     drop(j);
     assert!(!dest.exists() && !tmp.exists());
     fs::remove_dir(root).unwrap()
+}
+#[test]
+fn cancel_before_appimage_publish() {
+    let dir = std::env::temp_dir().join(glib::uuid_string_random().as_str());
+    fs::create_dir(&dir).unwrap();
+    let dest = dir.join("demo.AppImage");
+    let mut file = FileJob::new(dest.clone(), String::new(), None);
+    fs::write(&file.tmp, b"temporary").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Ok("checked".into())).unwrap();
+    file.checking = Some(rx);
+    assert!(!file.poll().unwrap());
+    assert!(file.release_at.is_some());
+    drop(file);
+    assert!(!dest.exists());
+    fs::remove_dir(dir).unwrap()
 }

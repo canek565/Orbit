@@ -25,7 +25,7 @@ pub fn all() -> Vec<App> {
 fn candidate(r: &Value) -> Option<&str> {
     let name = r["name"].as_str()?;
     if !valid(name)
-        || ["orbit", "canek565"]
+        || ["orbit", "canek565", "izupro"]
             .iter()
             .any(|x| name.eq_ignore_ascii_case(x))
         || r["fork"] == true
@@ -161,6 +161,7 @@ fn detect() {
     assert!(candidate(&serde_json::json!({"name":"NewApp"})).is_some());
     for r in [
         serde_json::json!({"name":"DriverRadar"}),
+        serde_json::json!({"name":"IzuPro"}),
         serde_json::json!({"name":"other","fork":true}),
     ] {
         assert!(candidate(&r).is_none())

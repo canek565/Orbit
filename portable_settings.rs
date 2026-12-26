@@ -28,7 +28,7 @@ fn load(path: &Path) -> io::Result<Value> {
     }
     serde_json::from_slice(&buf).map_err(|_| error())
 }
-fn portable(s: &str) -> bool {
+pub(super) fn portable(s: &str) -> bool {
     if s.len() > 300 || s.contains(char::is_control) {
         return false;
     }
@@ -47,6 +47,7 @@ struct Profile {
     accent: String,
     favorites: BTreeSet<String>,
     users: BTreeSet<String>,
+    collection: Option<BTreeSet<String>>,
 }
 impl Profile {
     fn read(v: Value) -> io::Result<Self> {
@@ -54,6 +55,10 @@ impl Profile {
             return Err(error());
         }
         let p = Self {
+            collection: v
+                .get("collection")
+                .map(|s| serde_json::from_value(s.clone()))
+                .transpose()?,
             prefs: serde_json::from_value(v["settings"].clone()).map_err(|_| error())?,
             accent: v["accent"].as_str().ok_or_else(error)?.into(),
             favorites: serde_json::from_value(v["favorites"].clone()).map_err(|_| error())?,
@@ -65,6 +70,9 @@ impl Profile {
                 .all(|(k, a, b, _)| p.prefs.get(*k).is_some_and(|v| v >= a && v <= b))
             || (!p.accent.is_empty()
                 && (p.accent.len() != 6 || !p.accent.bytes().all(|b| b.is_ascii_hexdigit())))
+            || p.collection
+                .as_ref()
+                .is_some_and(|rows| !rows.iter().all(|id| collection::allowed(id)))
             || !p.users.iter().all(|s| following::login(s))
             || !p.favorites.iter().all(|s| portable(s))
         {
@@ -73,7 +81,11 @@ impl Profile {
         Ok(p)
     }
     fn value(&self) -> Value {
-        json!({"format":"orbit-settings-v1","settings":self.prefs,"favorites":self.favorites,"following":self.users,"accent":self.accent})
+        let mut v = json!({"format":"orbit-settings-v1","settings":self.prefs,"favorites":self.favorites,"following":self.users,"accent":self.accent});
+        if let Some(rows) = &self.collection {
+            v["collection"] = json!(rows)
+        }
+        v
     }
     fn save(&self, path: &Path) -> io::Result<()> {
         let bytes = serde_json::to_vec_pretty(&self.value())?;
@@ -113,6 +125,13 @@ impl Store {
             },
         ))
     }
+    fn collection(&self) -> io::Result<BTreeSet<String>> {
+        let path = self.data.join(collection::FILE);
+        if !path.exists() {
+            return Ok(BTreeSet::new());
+        }
+        Ok(serde_json::from_value(load(&path)?)?)
+    }
     fn snapshot(&self) -> io::Result<Profile> {
         let (f, u) = self.lists()?;
         let mut prefs = BTreeMap::new();
@@ -138,6 +157,7 @@ impl Store {
             },
             favorites: f.into_iter().filter(|s| portable(s)).collect(),
             users: u.into_keys().collect(),
+            collection: Some(self.collection()?),
         };
         Profile::read(p.value())
     }
@@ -172,6 +192,18 @@ impl Store {
             self.config.join("following.json"),
             Some(serde_json::to_vec(&users)?),
         ));
+        if let Some(rows) = &p.collection {
+            let mut ids = if merge {
+                self.collection()?
+            } else {
+                BTreeSet::new()
+            };
+            ids.extend(rows.clone());
+            changes.push((
+                self.data.join(collection::FILE),
+                Some(serde_json::to_vec(&ids)?),
+            ));
+        }
         fs::create_dir_all(&self.config)?;
         fs::create_dir_all(&self.data)?;
         let mut old = vec![];
@@ -239,7 +271,10 @@ fn preview(area: &Panel, path: &Path, restore: bool) {
         ),
         "strong",
     ));
-    let merge = gtk::CheckButton::with_label("Объединить избранное и подписки с текущими");
+    if let Some(rows) = &p.collection {
+        area.append(&label(&format!("Мой каталог · {}", rows.len()), "hint"))
+    }
+    let merge = gtk::CheckButton::with_label("Объединить каталог, избранное и подписки");
     merge.set_active(!restore);
     area.append(&merge);
     if !p.users.is_empty() {
@@ -357,10 +392,18 @@ fn portable_roundtrip() {
     p.users.insert("demo".into());
     p.prefs.insert("theme".into(), 3);
     p.favorites.clear();
+    p.collection = Some(BTreeSet::from(["git:canek565/Orbit".into()]));
+    let mut legacy = p.value();
+    legacy.as_object_mut().unwrap().remove("collection");
+    let legacy = Profile::read(legacy).unwrap();
     s.apply(&p, true).unwrap();
     assert_eq!(s.snapshot().unwrap().favorites.len(), 1);
     let prev = Profile::read(load(&s.backup()).unwrap()).unwrap();
+    assert_eq!(s.collection().unwrap().len(), 1);
+    s.apply(&legacy, false).unwrap();
+    assert_eq!(s.collection().unwrap().len(), 1);
     s.apply(&prev, false).unwrap();
+    assert!(s.collection().unwrap().is_empty());
     assert_eq!(s.snapshot().unwrap().prefs["theme"], 0);
     assert!(s.snapshot().unwrap().users.is_empty());
     assert_eq!(s.lists().unwrap().0.len(), 2);

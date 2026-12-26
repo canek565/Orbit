@@ -1,6 +1,7 @@
 mod appearance;
 mod aur_setup;
 mod background;
+mod collection;
 mod deb;
 mod desktop;
 mod discover;
@@ -627,6 +628,7 @@ fn detail(a: App, stack: &gtk::Stack) {
     actions.append(&profiles::creator(a));
     recommend::append(&actions, a);
     actions.append(&library::favorite(a));
+    collection::control(&actions, a);
     row.append(&actions);
     p.append(&row);
     row.add_css_class("card");
@@ -879,6 +881,10 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
     }
     if page == "Игры" {
         games::page(body, q);
+        return;
+    }
+    if page == "Мой каталог" {
+        collection::page(body, q);
         return;
     }
     if page == "Избранное" {
@@ -1185,6 +1191,7 @@ fn ui(app: &gtk::Application) {
         ("Главная", "go-home"),
         ("Обзор", "view-grid"),
         ("Игры", "applications-games"),
+        ("Мой каталог", "folder"),
         ("Избранное", "starred"),
         ("История", "history"),
         ("Установлено", "emblem-ok"),
@@ -1261,12 +1268,16 @@ fn ui(app: &gtk::Application) {
     let favbody = body.downgrade();
     let entry = search.downgrade();
     main.connect_map(move |_| {
-        if favpage.get() == "Избранное" {
+        if matches!(favpage.get(), "Избранное" | "Мой каталог") {
             if let (Some(p), Some(entry)) = (favbody.upgrade(), entry.upgrade()) {
                 while let Some(w) = p.first_child() {
                     p.remove(&w)
                 }
-                library::favorites(&p, &entry.text())
+                if favpage.get() == "Мой каталог" {
+                    collection::page(&p, &entry.text())
+                } else {
+                    library::favorites(&p, &entry.text())
+                }
             }
         }
     });
@@ -1437,6 +1448,7 @@ fn nav_icon(name: &str) -> gtk::Image {
 "История"=>"M3 12A9 9 0 1 0 6 5L3 8 M3 3V8H8 M12 7V12L16 15",
 "Главная"=>"M3 10L12 3 21 10V21H15V14H9V21H3Z",
 "Система"=>"M3 4H21V16H3Z M12 16V20 M7 20H17",
+"Мой каталог"=>"M3 4H9V10H3Z M3 14H9V20H3Z M13 14H20V20H13Z M16 3V11 M12 7H20",
 "Игры"=>"M7 5H17Q20 5 21 11L22 17Q21 21 18 18L15 15H9L6 18Q3 21 2 17L3 11Q4 5 7 5Z M5 10H11 M8 7V13 M16 11H17 M18 8H19",
 "Обзор"=>"M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z",
 "Установлено"=>"M21 12A9 9 0 1 1 12 3Q15 3 17 4 M8 11L12 15 21 5",

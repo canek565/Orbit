@@ -423,13 +423,19 @@ pub fn remove_controls(p: &Panel, a: App) {
 #[test]
 fn creators() {
     let apps = catalog();
+    let names = apps
+        .iter()
+        .filter(|a| author(**a) == "@canek565")
+        .map(|a| a.name)
+        .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(
-        apps.iter().filter(|a| author(**a) == "@canek565").count(),
-        4
+        names,
+        std::collections::BTreeSet::from(["Youtify", "DriverRadar", "vido"])
     );
-    assert_eq!(flat_id(apps[0]), "io.github.canek565.Youtify");
-    assert_eq!(flat_id(apps[3]), "io.github.canek565.Vido");
-    assert_ne!(author(apps[0]), author(apps[4]));
+    let find = |name: &str| *apps.iter().find(|a| a.name == name).unwrap();
+    assert_eq!(flat_id(find("Youtify")), "io.github.canek565.Youtify");
+    assert_eq!(flat_id(find("vido")), "io.github.canek565.Vido");
+    assert_ne!(author(find("Youtify")), author(find("Audacious")));
 }
 
 #[test]
