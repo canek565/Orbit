@@ -38,6 +38,7 @@ mod snaps;
 mod system;
 mod transfers;
 mod variants;
+mod versions;
 mod wine;
 use gtk::{gdk, gio, glib, prelude::*, Box as Panel, Button, Label, Orientation::*};
 use serde_json::Value;
@@ -441,8 +442,9 @@ fn releases(panel: &Panel, repo: &'static str, update: bool) {
                 status.set_text(tr("GitHub недоступен или исчерпан лимит запросов"));
                 return;
             };
-            if !update && downloads::show(&panel, repo, &data) {
+            if !update && !items.is_empty() {
                 status.set_text("GitHub");
+                versions::github(&panel, repo, data);
                 return;
             }
             let Some(r) = items.iter().find(|v| !update || v["prerelease"] == false) else {

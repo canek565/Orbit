@@ -32,7 +32,7 @@ pub fn fetch_history(repo: &str, force: bool) -> Value {
     }
     v
 }
-fn platform(n: &str, tag: &str) -> &'static str {
+pub(crate) fn platform(n: &str, tag: &str) -> &'static str {
     let n = n.to_ascii_lowercase();
     if n == "orbit-store" {
         return "Linux";

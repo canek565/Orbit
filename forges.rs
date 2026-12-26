@@ -176,45 +176,51 @@ fn project(p: &Panel, s: Source, r: &str) {
         "Загрузить выпуски",
         url,
         move |out, v| {
-            let Some(list) = v.as_array() else {
+            if !v.is_array() {
                 out.append(&label(
                     "Проверьте адрес проекта и повторите запрос",
                     "dim-label",
                 ));
                 return;
             };
-            let mut count = 0;
-            for rel in list.iter().take(5) {
-                let assets = &rel["assets"];
-                let files = if s == GitLab {
-                    &assets["links"]
-                } else {
-                    assets
-                };
-                let mut first = true;
-                for item in files.as_array().into_iter().flatten().take(40) {
-                    if let Some((name, link)) = s.file(&path, item) {
-                        if first {
-                            out.append(&label(rel["tag_name"].as_str().unwrap_or(""), "heading"));
-                            first = false
+            let path = path.clone();
+            versions::picker(out, v, false, move |out, selected| {
+                let mut count = 0;
+                for rel in selected.as_array().into_iter().flatten() {
+                    let assets = &rel["assets"];
+                    let files = if s == GitLab {
+                        &assets["links"]
+                    } else {
+                        assets
+                    };
+                    let mut first = true;
+                    for item in files.as_array().into_iter().flatten().take(40) {
+                        if let Some((name, link)) = s.file(&path, item) {
+                            if first {
+                                out.append(&label(
+                                    rel["tag_name"].as_str().unwrap_or(""),
+                                    "heading",
+                                ));
+                                first = false
+                            }
+                            out.append(&downloads::download(
+                                name,
+                                link,
+                                item["size"].as_u64(),
+                                None,
+                                None,
+                            ));
+                            count += 1;
                         }
-                        out.append(&downloads::download(
-                            name,
-                            link,
-                            item["size"].as_u64(),
-                            None,
-                            None,
-                        ));
-                        count += 1;
                     }
                 }
-            }
-            if count == 0 {
-                out.append(&label(
-                    "Подходящих файлов в последних выпусках нет",
-                    "dim-label",
-                ))
-            }
+                if count == 0 {
+                    out.append(&label(
+                        "Подходящих файлов в последних выпусках нет",
+                        "dim-label",
+                    ))
+                }
+            });
         },
     );
     body.append(&downloads::download(
