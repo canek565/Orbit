@@ -13,6 +13,7 @@ struct Info {
 }
 thread_local! {
  static DATA:RefCell<HashMap<String,Info>>=RefCell::default();
+ static DISK:RefCell<HashMap<String,u64>>=RefCell::default();
  static SIZES:RefCell<HashMap<String,u64>>=RefCell::default();
  static FILTER:RefCell<HashMap<&'static str,u8>>=RefCell::default();
 }
@@ -90,7 +91,7 @@ fn info(a: App) -> Info {
             .unwrap_or_default()
     })
 }
-fn bytes(s: &str) -> Option<u64> {
+pub(crate) fn bytes(s: &str) -> Option<u64> {
     let mut t = s.split_whitespace();
     let n = t.next()?.parse::<f64>().ok()?;
     let factor = match t.next()? {
@@ -109,6 +110,7 @@ pub fn load() {
     task(
         || {
             let mut sizes = HashMap::new();
+            let mut disk = HashMap::new();
             for scope in ["--system", "--user"] {
                 if let Some(out) = feeds::output(
                     "flatpak",
@@ -117,12 +119,18 @@ pub fn load() {
                         scope,
                         "--cached",
                         "--app",
-                        "--columns=application,download-size",
+                        "--columns=application,download-size,installed-size",
                         "flathub",
                     ],
                 ) {
                     for line in out.lines() {
-                        if let Some((id, s)) = line.split_once('\t') {
+                        let mut cols = line.split('\t');
+                        if let (Some(id), Some(s), Some(d)) =
+                            (cols.next(), cols.next(), cols.next())
+                        {
+                            if let Some(n) = bytes(d) {
+                                disk.insert(id.to_owned(), n);
+                            }
                             if let Some(n) = bytes(s) {
                                 sizes.insert(id.to_string(), n);
                             }
@@ -130,9 +138,10 @@ pub fn load() {
                     }
                 }
             }
-            sizes
+            (sizes, disk)
         },
-        |sizes| {
+        |(sizes, disk)| {
+            DISK.replace(disk);
             SIZES.replace(sizes);
         },
     );
@@ -206,6 +215,9 @@ pub fn controls(p: &Panel, page: &'static str, refresh: impl Fn() + 'static) {
 }
 pub fn sort(list: &mut [App], mode: u32) {
     match mode {
+        8 => DISK.with_borrow(|map| {
+            list.sort_by_cached_key(|a| map.get(a.flat).copied().unwrap_or(u64::MAX))
+        }),
         4 => list.sort_by_cached_key(|a| Reverse(info(*a).date)),
         5 => list.sort_by_cached_key(|a| size(*a).unwrap_or(u64::MAX)),
         6 => list.sort_by_cached_key(|a| Reverse(size(*a).unwrap_or(0))),

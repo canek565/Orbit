@@ -11,18 +11,22 @@ struct Item {
     reference: String,
     scope: &'static str,
     installed: bool,
+    size: Option<u64>,
 }
 impl Item {
     fn caption(&self) -> String {
         format!(
-            "{}  ·  {}  ·  {}",
+            "{}  ·  {}  ·  {}{}",
             self.name,
             self.reference,
             tr(if self.scope == "--user" {
                 "Для меня"
             } else {
                 "Для всех пользователей"
-            })
+            }),
+            self.size
+                .map(|n| format!(" · {}", disk_plan::amount(n)))
+                .unwrap_or_default()
         )
     }
     fn command(&self, op: &str) -> Option<Vec<String>> {
@@ -52,9 +56,15 @@ fn parse_ref(s: &str) -> Option<&str> {
 fn inventory() -> Result<Vec<Item>, String> {
     let mut items = Vec::new();
     for scope in ["--user", "--system"] {
-        let data = maintenance::read("flatpak", &["list", scope, "--app", "--columns=ref,name"])?;
+        let data = maintenance::read(
+            "flatpak",
+            &["list", scope, "--app", "--columns=ref,size,name"],
+        )?;
         for line in data.lines() {
-            let Some((reference, name)) = line.split_once('\t') else {
+            let mut columns = line.splitn(3, '\t');
+            let (Some(reference), Some(size), Some(name)) =
+                (columns.next(), columns.next(), columns.next())
+            else {
                 continue;
             };
             let reference = reference.strip_prefix("app/").unwrap_or(reference);
@@ -64,6 +74,7 @@ fn inventory() -> Result<Vec<Item>, String> {
                     reference: reference.into(),
                     scope,
                     installed: true,
+                    size: discover::bytes(size),
                 })
             }
         }
@@ -96,6 +107,7 @@ fn choices(
                 reference: id.into(),
                 scope,
                 installed: false,
+                size: None,
             })
         }
     }
@@ -240,6 +252,21 @@ fn build(p: &Panel, entries: Rc<Vec<Item>>, finish: Finish) {
             if rows.is_empty() {
                 return;
             }
+            if rows[0].installed {
+                if let Some(total) = rows
+                    .iter()
+                    .try_fold(0u64, |sum, item| sum.checked_add(item.size?))
+                {
+                    preview.append(&label(
+                        &format!(
+                            "{} ≈ {}",
+                            tr("Размер выбранных приложений"),
+                            disk_plan::amount(total)
+                        ),
+                        "strong",
+                    ));
+                }
+            }
             let note = label(
                 &format!(
                     "{} · {}\n{}",
@@ -261,6 +288,13 @@ fn build(p: &Panel, entries: Rc<Vec<Item>>, finish: Finish) {
                 .hscrollbar_policy(gtk::PolicyType::Never)
                 .build();
             preview.append(&sc);
+            if op == "install" {
+                disk_plan::show(
+                    &preview,
+                    rows[0].scope,
+                    rows.iter().map(|r| r.reference.clone()).collect(),
+                );
+            }
             if op == "uninstall" {
                 let warning = label(
                     "Удаляются только отмеченные приложения. Данные приложений сохраняются.",
@@ -407,6 +441,7 @@ mod tests {
             reference: "org.example.Test/x86_64/stable".into(),
             scope,
             installed: true,
+            size: Some(10_000_000),
         }
     }
     #[test]

@@ -19,9 +19,10 @@ pub fn scope() -> Result<Option<&'static str>, ()> {
     Ok(None)
 }
 
-pub fn install(ids: &[&'static str]) -> Button {
+pub fn install(ids: &[&'static str], parent: &Panel) -> Button {
     let mut args = vec!["flatpak", "install"];
     if let Ok(Some(flag)) = scope() {
+        disk_plan::show(parent, flag, ids.iter().map(|id| id.to_string()).collect());
         args.push(flag)
     }
     args.push("flathub");

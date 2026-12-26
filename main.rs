@@ -6,6 +6,7 @@ mod deb;
 mod desktop;
 mod developer;
 mod discover;
+mod disk_plan;
 mod downloads;
 mod feeds;
 mod flatpak_setup;
@@ -810,7 +811,7 @@ _=>a.desc}
                 format!("https://flathub.org/apps/{}", a.flat),
             ));
             if !a.flat_installed() && !flatpak_setup::offer(p) {
-                r.append(&flatpak_setup::install(&[a.flat]));
+                r.append(&flatpak_setup::install(&[a.flat], p));
             }
             p.append(&r);
         }
@@ -1902,11 +1903,16 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         tr("Сначала маленькие"),
         tr("Сначала большие"),
         tr("По моим оценкам"),
+        tr("По размеру на диске"),
     ]);
     sort.set_selected(SORT_MODE.get());
     head.append(&sort);
     match SORT_MODE.get() {
         7 => reviews::sort(&mut list),
+        8 => {
+            sort.set_tooltip_text(Some("Flatpak · без общих сред выполнения"));
+            discover::sort(&mut list, 8)
+        }
         mode @ 4..=6 => discover::sort(&mut list, mode),
         1 => {
             sort.set_tooltip_text(Some(
