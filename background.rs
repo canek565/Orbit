@@ -73,6 +73,7 @@ fn tick() {
         projects::check();
         following::check();
         radar::scheduled();
+        maintenance::background_scan();
     }
     auto_check();
 }
@@ -80,6 +81,7 @@ pub fn init() {
     if STARTED.replace(true) {
         return;
     }
+    maintenance::background_scan();
     auto_check();
     glib::timeout_add_local(Duration::from_secs(30), || {
         tick();

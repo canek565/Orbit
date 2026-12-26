@@ -1,6 +1,6 @@
 # Maintainer: canek565 <canek565@users.noreply.github.com>
 pkgname=orbit-store-bin
-pkgver=0.1.8
+pkgver=0.1.9
 pkgrel=1
 pkgdesc='Linux application catalog with Flatpak, AUR, AppImage and GitHub integration'
 arch=('x86_64')
@@ -20,12 +20,14 @@ provides=("orbit-store=$pkgver")
 conflicts=('orbit-store')
 options=('!strip' '!debug')
 source=("$url/releases/download/v$pkgver/orbit-store-$pkgver-1-x86_64.pkg.tar.zst")
-sha256sums=('e5ecd7376ddcb65000d22042fcf1836b5546607c401878178601b76651b82e0f')
+sha256sums=('793a455f89771d542a952303b49dc118d504ba97395c13788a9f7c45e521d77f')
 
 package() {
   local id=io.github.canek565.Orbit
   install -Dm755 usr/bin/orbit-store "$pkgdir/usr/bin/orbit-store"
   install -Dm644 usr/share/icons/hicolor/scalable/apps/$id.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
   install -Dm644 usr/share/applications/$id.desktop "$pkgdir/usr/share/applications/$id.desktop"
+  install -d "$pkgdir/usr/share/plasma"
+  cp -r usr/share/plasma/plasmoids "$pkgdir/usr/share/plasma/"
   sed -i 's/^Categories=.*/Categories=Utility;/' "$pkgdir/usr/share/applications/$id.desktop"
 }

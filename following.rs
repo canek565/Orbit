@@ -155,7 +155,9 @@ pub fn check() {
             if let Some(app) = gio::Application::default() {
                 let n = gio::Notification::new("Orbit · GitHub");
                 n.set_body(Some(&messages.join(", ")));
-                app.send_notification(Some("orbit-following"), &n)
+                if background::pref("notify-news", 1) == 1 {
+                    app.send_notification(Some("orbit-following"), &n);
+                }
             }
             projects::refresh()
         }

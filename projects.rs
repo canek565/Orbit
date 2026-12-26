@@ -132,7 +132,9 @@ pub fn check() {
             if let Some(app) = gio::Application::default() {
                 let n = gio::Notification::new("Orbit Store · canek565");
                 n.set_body(Some(&added.join(", ")));
-                app.send_notification(Some("orbit-projects"), &n)
+                if background::pref("notify-news", 1) == 1 {
+                    app.send_notification(Some("orbit-projects"), &n);
+                }
             }
         }
         if !added.is_empty() || old.len() != new.len() {

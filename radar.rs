@@ -139,7 +139,10 @@ fn refresh() {
             if let Some(app) = gio::Application::default() {
                 let n = gio::Notification::new(&format!("DriverRadar · {v}"));
                 n.set_body(Some(tr("Доступно обновление")));
-                app.send_notification(Some("driver-radar"), &n);
+                if background::pref("notify-updates", 1) == 1 {
+                    n.set_default_action("app.updates");
+                    app.send_notification(Some("driver-radar"), &n);
+                }
             }
             s.notified = new
         }

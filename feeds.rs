@@ -279,7 +279,9 @@ fn check(k: &'static str) {
                         n.set_body(Some(
                             &added.iter().take(3).cloned().collect::<Vec<_>>().join(", "),
                         ));
-                        app.send_notification(Some(k), &n)
+                        if background::pref("notify-news", 1) == 1 {
+                            app.send_notification(Some(k), &n);
+                        }
                     }
                     s.added = added;
                 }

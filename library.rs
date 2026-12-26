@@ -193,7 +193,10 @@ pub fn record(summary: &str, ok: bool) {
             "Orbit Store · ✕"
         });
         n.set_body(Some(summary));
-        app.send_notification(None, &n)
+        if background::pref("notify-jobs", 1) == 1 {
+            n.set_default_action("app.history");
+            app.send_notification(None, &n);
+        }
     }
 }
 pub fn history(p: &Panel, q: &str) {

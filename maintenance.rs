@@ -282,174 +282,152 @@ pub fn updates(p: &Panel) {
     let wait = gtk::Spinner::new();
     wait.start();
     items.append(&wait);
-    task(
-        || {
-            std::thread::scope(|pool| {
-                let apps = pool.spawn(scan);
-                let aur = pool.spawn(|| {
-                    if exists("pacman") {
-                        Some(feeds::pending_aur())
+    task(collect_updates, move |report| {
+        publish_report(&report, false);
+        let (results, native, aur) = report;
+        refresh.set_sensitive(true);
+        items.remove(&wait);
+        let mut checked = Vec::new();
+        if let Some(result) = native {
+            let arch = exists("pacman");
+            let name = if arch { "Arch" } else { "APT" };
+            match result {
+                Ok(list) => {
+                    checked.push(name.to_owned());
+                    if !list.is_empty() {
+                        native_updates(&items, arch, list)
+                    }
+                }
+                Err(e) => {
+                    if arch && !exists("checkupdates") {
+                        note(
+                            &items,
+                            "Arch · установите pacman-contrib для проверки обновлений",
+                        )
                     } else {
-                        None
+                        note(&items, &e)
                     }
-                });
-                let native = if exists("pacman") || deb::native() && exists("apt-get") {
-                    Some(native_scan(exists("pacman")))
-                } else {
-                    None
-                };
-                (
-                    apps.join().unwrap_or_default(),
-                    native,
-                    aur.join().unwrap_or(None),
-                )
-            })
-        },
-        move |(results, native, aur)| {
-            refresh.set_sensitive(true);
-            items.remove(&wait);
-            let mut checked = Vec::new();
-            if let Some(result) = native {
-                let arch = exists("pacman");
-                let name = if arch { "Arch" } else { "APT" };
-                match result {
-                    Ok(list) => {
-                        checked.push(name.to_owned());
-                        if !list.is_empty() {
-                            native_updates(&items, arch, list)
+                }
+            }
+        }
+        if let Some(result) = aur {
+            match result {
+                Some(rows) => {
+                    checked.push("AUR".into());
+                    if !rows.is_empty() {
+                        let bar = Panel::new(Horizontal, 8);
+                        let l = label("AUR", "strong");
+                        l.set_hexpand(true);
+                        bar.append(&l);
+                        if let Some(helper) = ["paru", "yay"].into_iter().find(|s| exists(s)) {
+                            let b = terminal(vec![helper, "-Sua"]);
+                            b.set_label("Обновить AUR ↗");
+                            bar.append(&b)
                         }
-                    }
-                    Err(e) => {
-                        if arch && !exists("checkupdates") {
-                            note(
-                                &items,
-                                "Arch · установите pacman-contrib для проверки обновлений",
-                            )
-                        } else {
-                            note(&items, &e)
+                        items.append(&bar);
+                        for text in rows {
+                            package_line(&items, &text)
                         }
                     }
                 }
+                None => note(&items, "AUR · не удалось проверить обновления"),
             }
-            if let Some(result) = aur {
-                match result {
-                    Some(rows) => {
-                        checked.push("AUR".into());
-                        if !rows.is_empty() {
-                            let bar = Panel::new(Horizontal, 8);
-                            let l = label("AUR", "strong");
-                            l.set_hexpand(true);
-                            bar.append(&l);
-                            if let Some(helper) = ["paru", "yay"].into_iter().find(|s| exists(s)) {
-                                let b = terminal(vec![helper, "-Sua"]);
-                                b.set_label("Обновить AUR ↗");
-                                bar.append(&b)
-                            }
-                            items.append(&bar);
-                            for text in rows {
-                                package_line(&items, &text)
-                            }
-                        }
-                    }
-                    None => note(&items, "AUR · не удалось проверить обновления"),
-                }
-            }
-            if let Some(text) = radar::pending() {
-                items.append(&button(&text, || home::go("Система")))
-            }
-            let mut choices = vec![];
-            for (name, result) in results {
-                match result {
-                    Err(e) => note(&items, &format!("{name} · {e}")),
-                    Ok(list) if list.is_empty() => checked.push(name),
-                    Ok(list) => {
-                        items.append(&label(&format!("{name} · {}", list.len()), "strong"));
-                        for u in list {
-                            let check = gtk::CheckButton::with_label(&u.title);
-                            check.set_tooltip_text(Some(&u.cmd.join(" ")));
-                            items.append(&check);
-                            choices.push((check, u.cmd));
-                        }
+        }
+        if let Some(text) = radar::pending() {
+            items.append(&button(&text, || home::go("Система")))
+        }
+        let mut choices = vec![];
+        for (name, result) in results {
+            match result {
+                Err(e) => note(&items, &format!("{name} · {e}")),
+                Ok(list) if list.is_empty() => checked.push(name),
+                Ok(list) => {
+                    items.append(&label(&format!("{name} · {}", list.len()), "strong"));
+                    for u in list {
+                        let check = gtk::CheckButton::with_label(&u.title);
+                        check.set_tooltip_text(Some(&u.cmd.join(" ")));
+                        items.append(&check);
+                        choices.push((check, u.cmd));
                     }
                 }
             }
-            if choices.is_empty() {
-                if items.first_child().is_none() {
-                    let center = Panel::new(Vertical, 16);
-                    center.set_halign(gtk::Align::Center);
-                    center.set_vexpand(true);
-                    center.set_valign(gtk::Align::Center);
-                    items.set_vexpand(true);
-                    let icon = gtk::Image::from_icon_name("view-refresh-symbolic");
-                    icon.set_pixel_size(64);
-                    icon.set_opacity(0.72);
-                    center.append(&icon);
-                    let msg = label(
-                        if checked.is_empty() {
-                            "Нет доступных источников"
-                        } else {
-                            "Обновления отсутствуют"
-                        },
-                        "head",
-                    );
-                    msg.set_tooltip_text(Some(&checked.join(" · ")));
-                    center.append(&msg);
-                    items.append(&center)
-                }
-                return;
+        }
+        if choices.is_empty() {
+            if items.first_child().is_none() {
+                let center = Panel::new(Vertical, 16);
+                center.set_halign(gtk::Align::Center);
+                center.set_vexpand(true);
+                center.set_valign(gtk::Align::Center);
+                items.set_vexpand(true);
+                let icon = gtk::Image::from_icon_name("view-refresh-symbolic");
+                icon.set_pixel_size(64);
+                icon.set_opacity(0.72);
+                center.append(&icon);
+                let msg = label(
+                    if checked.is_empty() {
+                        "Нет доступных источников"
+                    } else {
+                        "Обновления отсутствуют"
+                    },
+                    "head",
+                );
+                msg.set_tooltip_text(Some(&checked.join(" · ")));
+                center.append(&msg);
+                items.append(&center)
             }
-            let choices = Rc::new(choices);
-            let bar = Panel::new(Horizontal, 8);
-            let all = choices.clone();
-            bar.append(&button("Выбрать все", move || {
-                for (b, _) in all.iter() {
-                    b.set_active(true)
-                }
-            }));
-            let none = choices.clone();
-            bar.append(&button("Сбросить", move || {
-                for (b, _) in none.iter() {
-                    b.set_active(false)
-                }
-            }));
-            let run = Button::with_label("Обновить выбранные");
-            run.add_css_class("primary");
-            run.set_sensitive(false);
-            for (b, _) in choices.iter() {
-                let weak = Rc::downgrade(&choices);
-                let action = run.downgrade();
-                b.connect_toggled(move |_| {
-                    if let (Some(choices), Some(action)) = (weak.upgrade(), action.upgrade()) {
-                        let n = choices.iter().filter(|(b, _)| b.is_active()).count();
-                        action.set_sensitive(n > 0);
-                        action.set_label(&format!("Обновить выбранные · {n}"))
-                    }
-                });
+            return;
+        }
+        let choices = Rc::new(choices);
+        let bar = Panel::new(Horizontal, 8);
+        let all = choices.clone();
+        bar.append(&button("Выбрать все", move || {
+            for (b, _) in all.iter() {
+                b.set_active(true)
             }
-            run.connect_clicked(move |b| {
-                if jobs::busy() {
-                    b.set_label("Очередь занята · повторить");
-                    return;
-                }
-                let commands = choices
-                    .iter()
-                    .filter(|(c, _)| c.is_active())
-                    .map(|(_, cmd)| cmd.clone())
-                    .collect();
-                let weak = b.downgrade();
-                jobs::batch(commands, move || {
-                    if weak.upgrade().is_some_and(|b| b.root().is_some()) {
-                        home::go("Обновления")
-                    }
-                });
-                for (c, _) in choices.iter() {
-                    c.set_active(false)
+        }));
+        let none = choices.clone();
+        bar.append(&button("Сбросить", move || {
+            for (b, _) in none.iter() {
+                b.set_active(false)
+            }
+        }));
+        let run = Button::with_label("Обновить выбранные");
+        run.add_css_class("primary");
+        run.set_sensitive(false);
+        for (b, _) in choices.iter() {
+            let weak = Rc::downgrade(&choices);
+            let action = run.downgrade();
+            b.connect_toggled(move |_| {
+                if let (Some(choices), Some(action)) = (weak.upgrade(), action.upgrade()) {
+                    let n = choices.iter().filter(|(b, _)| b.is_active()).count();
+                    action.set_sensitive(n > 0);
+                    action.set_label(&format!("Обновить выбранные · {n}"))
                 }
             });
-            bar.append(&run);
-            items.append(&bar);
-        },
-    )
+        }
+        run.connect_clicked(move |b| {
+            if jobs::busy() {
+                b.set_label("Очередь занята · повторить");
+                return;
+            }
+            let commands = choices
+                .iter()
+                .filter(|(c, _)| c.is_active())
+                .map(|(_, cmd)| cmd.clone())
+                .collect();
+            let weak = b.downgrade();
+            jobs::batch(commands, move || {
+                if weak.upgrade().is_some_and(|b| b.root().is_some()) {
+                    home::go("Обновления")
+                }
+            });
+            for (c, _) in choices.iter() {
+                c.set_active(false)
+            }
+        });
+        bar.append(&run);
+        items.append(&bar);
+    })
 }
 #[test]
 fn updates_by_scope() {
@@ -543,7 +521,7 @@ fn package_line(p: &Panel, text: &str) {
     let icon = if icons.has_icon(name) {
         gtk::Image::from_icon_name(name)
     } else {
-        gtk::Image::from_icon_name("package-x-generic")
+        nav_icon("DEB")
     };
     icon.set_pixel_size(22);
     icon.set_opacity(0.72);
@@ -653,4 +631,71 @@ fn preview_packages() {
         ["test    1  →  2"]
     );
     assert!(native_plan(false, "Remv test [1]").is_err());
+}
+
+type Report = (
+    Vec<(String, Result<Vec<Update>, String>)>,
+    Option<Result<Vec<String>, String>>,
+    Option<Option<Vec<String>>>,
+);
+fn collect_updates() -> Report {
+    std::thread::scope(|pool| {
+        let apps = pool.spawn(scan);
+        let aur = pool.spawn(|| {
+            if exists("pacman") {
+                Some(feeds::pending_aur())
+            } else {
+                None
+            }
+        });
+        let native = if exists("pacman") || deb::native() && exists("apt-get") {
+            Some(native_scan(exists("pacman")))
+        } else {
+            None
+        };
+        (
+            apps.join().unwrap_or_default(),
+            native,
+            aur.join().unwrap_or(None),
+        )
+    })
+}
+fn publish_report((apps, system, aur): &Report, notify: bool) {
+    let mut names = vec![];
+    let mut partial = apps.is_empty() && system.is_none() && aur.is_none();
+    for (_, result) in apps {
+        match result {
+            Ok(list) => names.extend(list.iter().map(|u| u.title.clone())),
+            Err(_) => partial = true,
+        }
+    }
+    if let Some(result) = system {
+        match result {
+            Ok(list) => names.extend(list.iter().cloned()),
+            Err(_) => partial = true,
+        }
+    }
+    if let Some(result) = aur {
+        match result {
+            Some(list) => names.extend(list.iter().cloned()),
+            None => partial = true,
+        }
+    }
+    desktop::publish(names, partial, notify)
+}
+pub fn background_scan() {
+    thread_local! {static ACTIVE:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+    if background::pref("widget-scan", 0) != 1
+        || Path::new("/.flatpak-info").exists()
+        || jobs::busy()
+        || ACTIVE.replace(true)
+    {
+        return;
+    }
+    task(collect_updates, |data| {
+        ACTIVE.set(false);
+        if background::pref("widget-scan", 0) == 1 {
+            publish_report(&data, true)
+        }
+    })
 }

@@ -2,6 +2,7 @@ mod appearance;
 mod aur_setup;
 mod background;
 mod deb;
+mod desktop;
 mod discover;
 mod downloads;
 mod feeds;
@@ -73,7 +74,7 @@ fn theme(css: &gtk::CssProvider, i: usize) {
 label{{color:inherit;}} button,entry,.side,.card{{background:#{c};color:#{fg};border:1px solid alpha(#{fg},.09);border-radius:14px;padding:11px;box-shadow:none;text-shadow:none;}}
 button:checked,button:hover,button.selected{{background:alpha(#{a},.18);border-color:#{a};color:#{a};}}
 button.nav,button.selected{{padding:8px 11px;}}button.nav{{background:transparent;border-color:transparent;}}button.nav:hover{{background:alpha(#{a},.10);}}
-.side{{border-radius:0;padding:18px 12px;}} .hero{{background:linear-gradient(115deg,#{left},#{right});color:white;padding:18px;border-radius:20px;}}
+.side{{border-radius:0;padding:12px 9px;}} .side scrollbar.vertical,.side scrollbar.vertical trough,.side scrollbar.vertical slider{{min-width:4px;padding:0;margin:0;border:0;}} .side scrollbar.vertical slider{{background:alpha(#{fg},.17);min-height:28px;}} .side scrollbar.vertical slider:hover{{background:alpha(#{a},.75);}} .side button.nav,.side button.selected{{padding:5px 10px;min-height:20px;}} .hero{{background:linear-gradient(115deg,#{left},#{right});color:white;padding:18px;border-radius:20px;}}
 .rating{{font-size:13px;font-weight:bold;color:#{a};}} .title{{font-size:27px;font-weight:800;}} .head{{font-size:18px;font-weight:700;}} .strong{{font-size:15px;font-weight:700;}} .hint{{opacity:.74;font-size:13px;}}
 .badge,.brand{{color:#{a};font-weight:bold;}}.badge{{background:alpha(#{a},.12);border-radius:8px;padding:4px 5px;font-size:11px;}}
 scrollbar,scrollbar trough{{background:transparent;border:none;box-shadow:none;}} scrollbar slider{{background:alpha(#{fg},.3);border:2px solid transparent;border-radius:10px;min-width:6px;min-height:6px;}} scrollbar slider:hover{{background:alpha(#{a},.75);}} scrollbar.vertical{{min-width:10px;}} scrollbar.horizontal{{min-height:10px;}}
@@ -948,6 +949,7 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         rollback::settings(body);
         launchers::repair(body);
         portable_settings::settings(body);
+        desktop::settings(body);
         background::settings(body);
         let languages = DICT.lines().next().unwrap().split('|').collect::<Vec<_>>();
         let chooser = gtk::DropDown::from_strings(&languages);
@@ -1138,19 +1140,24 @@ fn ui(app: &gtk::Application) {
     );
     let root = Panel::new(Horizontal, 0);
     let side = Panel::new(Vertical, 2);
-    side.add_css_class("side");
-    side.set_width_request(190);
+    let rail = Panel::new(Vertical, 5);
+    rail.add_css_class("side");
+    rail.set_width_request(200);
+    side.set_margin_end(6);
+    let selection = std::rc::Rc::new(std::cell::RefCell::new(glib::WeakRef::<Button>::new()));
     let brand = Panel::new(Horizontal, 10);
     brand.append(&logo(42));
     brand.append(&label("Orbit Store", "head"));
     brand.set_margin_bottom(8);
-    side.append(&brand);
+    rail.append(&brand);
     let sidebar = gtk::ScrolledWindow::builder()
         .overlay_scrolling(false)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .child(&side)
         .build();
-    root.append(&sidebar);
+    sidebar.set_vexpand(true);
+    rail.append(&sidebar);
+    root.append(&rail);
     let main = Panel::new(Vertical, 14);
     main.set_hexpand(true);
     pad(&main, 22);
@@ -1200,11 +1207,6 @@ fn ui(app: &gtk::Application) {
         if name == "Flatpak" {
             side.append(&label("ИСТОЧНИКИ", "hint"))
         }
-        if name == "Настройки" {
-            let gap = Panel::new(Vertical, 0);
-            gap.set_vexpand(true);
-            side.append(&gap)
-        }
         let b = Button::new();
         let r = Panel::new(Horizontal, 12);
         r.append(&nav_icon(name));
@@ -1226,18 +1228,17 @@ fn ui(app: &gtk::Application) {
             sc.downgrade(),
         );
         let weak_stack = stack.downgrade();
+        let active = selection.clone();
+        if name == "Главная" {
+            active.replace(b.downgrade());
+        }
         b.connect_clicked(move |b| {
-            let side = b.parent().unwrap();
             if let Some(stack) = weak_stack.upgrade() {
                 pop(&stack, "list")
             }
-            let mut next = side.first_child();
-            while let Some(child) = next {
-                if child.has_css_class("selected") {
-                    child.remove_css_class("selected");
-                    child.add_css_class("nav")
-                }
-                next = child.next_sibling()
+            if let Some(old) = active.replace(b.downgrade()).upgrade() {
+                old.remove_css_class("selected");
+                old.add_css_class("nav")
             }
             b.remove_css_class("nav");
             b.add_css_class("selected");
@@ -1250,7 +1251,11 @@ fn ui(app: &gtk::Application) {
             render(&content.upgrade().unwrap(), name, "", &c)
         });
         home::remember(name, &b);
-        side.append(&b)
+        if name == "Настройки" {
+            rail.append(&b)
+        } else {
+            side.append(&b)
+        }
     }
     let favpage = page.clone();
     let favbody = body.downgrade();
@@ -1287,8 +1292,8 @@ fn ui(app: &gtk::Application) {
     let os = label(&distro(), "badge");
     os.set_max_width_chars(22);
     os.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    side.append(&os);
-    side.append(&label(&format!("    v{VERSION}   ·   canek565"), "hint"));
+    rail.append(&os);
+    rail.append(&label(&format!("    v{VERSION}   ·   canek565"), "hint"));
     render(&body, "Главная", "", &css);
     search.connect_search_changed(move |s| render(&body, page.get(), &s.text(), &css));
     let outer = jobs::mount(&root);
@@ -1322,6 +1327,9 @@ fn install_user() -> std::io::Result<()> {
     let entry = include_str!("io.github.canek565.Orbit.desktop")
         .replace("Exec=orbit-store", &format!("Exec=\"{}\"", bin.display()));
     fs::write(launcher, entry)?;
+    if exists("kpackagetool6") {
+        desktop::install()?;
+    }
     println!("Orbit Store · {}", bin.display());
     Ok(())
 }
@@ -1376,6 +1384,7 @@ fn main() -> glib::ExitCode {
         .application_id("io.github.canek565.Orbit")
         .build();
     app.connect_startup(background::tray);
+    desktop::actions(&app);
     app.connect_activate(|app| {
         if let Some(w) = app
             .active_window()
@@ -1385,6 +1394,14 @@ fn main() -> glib::ExitCode {
         } else {
             ui(app)
         }
+    });
+    app.set_flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE);
+    app.connect_command_line(|app, cmd| {
+        app.activate();
+        if cmd.arguments().get(1).is_some_and(|arg| arg == "--updates") {
+            home::go("Обновления")
+        }
+        glib::ExitCode::SUCCESS
     });
     app.run()
 }

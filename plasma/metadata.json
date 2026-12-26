@@ -1,0 +1,16 @@
+{
+ "KPackageStructure":"Plasma/Applet",
+ "KPlugin":{
+ "Id":"io.github.canek565.orbitupdates",
+ "Name":"Orbit Store · Updates",
+ "Name[ru]":"Orbit Store · Обновления",
+ "Description":"See the last Orbit Store check and open available updates",
+ "Description[ru]":"Последняя проверка и список доступных обновлений",
+ "Icon":"io.github.canek565.Orbit",
+ "License":"GPL-3.0-only",
+ "Version":"0.1.9",
+ "Category":"System Information",
+ "Authors":[{"Name":"canek565"}]
+ },
+ "X-Plasma-API-Minimum-Version":"6.0"
+}
