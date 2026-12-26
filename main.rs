@@ -11,6 +11,7 @@ mod downloads;
 mod feeds;
 mod flatpak_setup;
 mod following;
+mod forges;
 mod games;
 mod github;
 mod home;
@@ -229,6 +230,14 @@ impl App {
             (self.flat, "Flatpak"),
             (self.aur, "AUR"),
             (self.repo, "GitHub"),
+            (
+                forges::repo(self, forges::Source::GitLab).unwrap_or(""),
+                "GitLab",
+            ),
+            (
+                forges::repo(self, forges::Source::Codeberg).unwrap_or(""),
+                "Codeberg",
+            ),
             (self.repo, "ZIP"),
             (self.portable, "AppImage"),
             (self.local_image, "AppImage"),
@@ -864,6 +873,7 @@ _=>a.desc}
         )));
         p.append(&extra);
     }
+    forges::details(&p, a);
     library::similar(&p, a);
     let sc = gtk::ScrolledWindow::builder()
         .overlay_scrolling(false)
@@ -1009,8 +1019,10 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         portable_page(body, q, page);
         return;
     }
-    if matches!(page, "Обзор" | "Flatpak" | "Установлено" | "GitHub")
-        || page == "Главная" && !q.is_empty()
+    if matches!(
+        page,
+        "Обзор" | "Flatpak" | "Установлено" | "GitHub" | "GitLab" | "Codeberg"
+    ) || page == "Главная" && !q.is_empty()
     {
         browse(
             body,
@@ -1019,7 +1031,11 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
             } else {
                 page
             },
-            q.to_lowercase(),
+            if forges::Source::from_page(page).is_some() {
+                q.trim().to_owned()
+            } else {
+                q.to_lowercase()
+            },
             "Все",
             40,
             false,
@@ -1309,6 +1325,8 @@ fn ui(app: &gtk::Application) {
         ("Flatpak", "folder"),
         ("AUR", "utilities-terminal"),
         ("GitHub", "folder-remote"),
+        ("GitLab", "folder-remote"),
+        ("Codeberg", "folder-remote"),
         ("ZIP", "folder"),
         ("DEB", "folder"),
         ("RPM", "folder"),
@@ -1564,6 +1582,8 @@ fn nav_icon(name: &str) -> gtk::Image {
 "Обновления"=>"M4 10A8 8 0 0 1 19 8L20 9 M20 4V9H15 M20 14A8 8 0 0 1 5 16L4 15H9 M4 15V20",
 "Flatpak"=>"M2 7L12 2 22 7V17L12 22 2 17Z M2 7L12 12 22 7 M12 12V22 M7 5L17 10",
 "AUR"=>"M2 21L12 2 22 21 15 18Q12 9 9 18Z M7 11L12 14",
+"GitLab"=>"M12 22L2 14 5 3 8 10H16L19 3 22 14Z M8 10L12 22 16 10",
+"Codeberg"=>"M2 17A10 10 0 1 1 22 17L12 6Z M12 6L17 20 22 17",
 "GitHub"=>"M9 21V18Q9 16 10 16C2 15 3 8 5 7L5 3 9 5Q12 4 15 5L19 3 19 7C22 11 20 15 14 16Q15 16 15 18V21 M9 19C4 21 6 17 3 17",
 "RPM"|"APT"|"DEB"=>"M3 7L12 2 21 7V17L12 22 3 17Z M3 7L12 12 21 7 M12 12V22 M8 5L17 10",
 "Snap"=>"M3 4L17 10L10 20Z M3 4L10 12L17 10L18 4L22 7L17 10",
@@ -1753,6 +1773,7 @@ fn extended() -> &'static [App] {
                     continue;
                 }
                 discover::record(id, root, arch);
+                forges::record(id, root, arch);
                 if root
                     .descendants()
                     .any(|n| n.has_tag_name("category") && n.text() == Some("Emulator"))
@@ -1856,12 +1877,20 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         local = projects::all();
         local.as_slice()
     };
+    let forge = forges::Source::from_page(page);
     let base = |a: &App| {
+        if let Some(source) = forge {
+            if forges::repo(*a, source).is_none() {
+                return false;
+            }
+        }
         (page != "GitHub" || !a.repo.is_empty())
             && (page != "Flatpak" || !a.flat.is_empty())
             && (cat == "Все" || category(*a) == cat)
             && discover::matches(page, *a)
     };
+    let original = q.clone();
+    let q = q.to_lowercase();
     let package = package_query(&q);
     let mut list = source
         .iter()
@@ -1869,6 +1898,9 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         .filter(|a| {
             base(a)
                 && (q.is_empty()
+                    || forge
+                        .and_then(|f| forges::repo(*a, f))
+                        .is_some_and(|r| r.to_lowercase().contains(&q))
                     || a.aur.contains(&package)
                     || format!("{} {} {} {} {}", a.name, a.flat, a.repo, tr(a.desc), a.arch)
                         .to_lowercase()
@@ -1888,6 +1920,7 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         let mut seen = std::collections::HashSet::new();
         list.retain(|a| !a.repo.is_empty() && seen.insert(a.repo.to_ascii_lowercase()));
     }
+    let q = original;
     let head = Panel::new(Horizontal, 12);
     let title = label(page, "title");
     title.set_hexpand(true);
@@ -1969,6 +2002,9 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     view.set_tooltip_text(Some(tr("Сетка / список")));
     head.append(&view);
     p.append(&head);
+    if let Some(f) = forge {
+        forges::online(p, f, &q);
+    }
     if page == "GitHub" {
         following::controls(p);
         github::online(p, &q);

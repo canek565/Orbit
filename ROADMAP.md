@@ -60,8 +60,8 @@
 - [ ] Nix
 - [ ] Chaotic-AUR
 - [ ] AppImageHub
-- [ ] GitLab
-- [ ] Codeberg
+- [x] GitLab — AppStream, поиск, выпуски и исходники
+- [x] Codeberg — AppStream, поиск, выпуски и исходники
 - [ ] Homebrew
 
 ## Оценки и сообщество
