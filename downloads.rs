@@ -1,12 +1,15 @@
 use super::*;
 use std::{
-    io::{Read, Write},
+    io::Read,
     path::Path,
     sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 type Cache = Mutex<std::collections::HashMap<String, Arc<Mutex<Option<(Instant, Value)>>>>>;
 pub fn history(repo: &str) -> Value {
+    fetch_history(repo, false)
+}
+pub fn fetch_history(repo: &str, force: bool) -> Value {
     static CACHE: OnceLock<Cache> = OnceLock::new();
     let lock = CACHE
         .get_or_init(Default::default)
@@ -17,7 +20,7 @@ pub fn history(repo: &str) -> Value {
         .clone();
     let mut cache = lock.lock().unwrap();
     if let Some((time, v)) = &*cache {
-        if time.elapsed() < Duration::from_secs(300) {
+        if !force && time.elapsed() < Duration::from_secs(300) {
             return v.clone();
         }
     }
@@ -136,6 +139,7 @@ pub fn show(panel: &Panel, repo: &str, data: &Value) -> bool {
             0
         } else if (n.ends_with(".flatpak") || n.ends_with(".flatpakref")) && exists("flatpak")
             || n.ends_with(".deb") && deb::native()
+            || n.ends_with(".rpm") && repos::rpm().is_some()
             || n.ends_with(".pkg.tar.zst") && exists("pacman")
         {
             1
@@ -145,6 +149,8 @@ pub fn show(panel: &Panel, repo: &str, data: &Value) -> bool {
             3
         }
     });
+    let linux = entries.iter().any(|(os, _, _)| *os == "Linux");
+    let mut wine_note = false;
     let mut primary = false;
     let others = Panel::new(Vertical, 8);
     for (os, tag, a) in entries {
@@ -155,14 +161,43 @@ pub fn show(panel: &Panel, repo: &str, data: &Value) -> bool {
             continue;
         };
         let name = a["name"].as_str().unwrap();
-        let target = if os == "Linux" && !archive(name) {
+        let target = if (os == "Linux" || os == "Windows" && !linux) && !archive(name) {
             primary = true;
             panel
         } else {
             &others
         };
-        target.append(&label(&format!("{os}   ·   {tag}"), "hint"));
-        target.append(&download(name, url, a["size"].as_u64(), None));
+        let date = data
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["tag_name"] == tag)
+            .and_then(|r| r["published_at"].as_str())
+            .and_then(|s| s.get(..10))
+            .unwrap_or("");
+        let bytes = a["size"]
+            .as_u64()
+            .map(|n| format!("  ·  {:.2} MB", n as f64 / 1e6))
+            .unwrap_or_default();
+        target.append(&label(&format!("{os}   ·   {tag}   {date}{bytes}"), "hint"));
+        if os == "Windows" && !archive(name) {
+            if !wine_note {
+                let note=label("Wine запускает программы Windows с доступом к вашим файлам. Запускайте только доверенные установщики.","hint");
+                note.set_wrap(true);
+                note.set_max_width_chars(72);
+                target.append(&note);
+                wine_note = true
+            }
+            wine::offer(target, repo, name, url, a);
+        } else {
+            target.append(&download(
+                name,
+                url,
+                a["size"].as_u64(),
+                None,
+                a["digest"].as_str(),
+            ));
+        }
     }
     if others.first_child().is_some() {
         let exp = gtk::Expander::new(Some("Архивы и другие платформы"));
@@ -189,6 +224,7 @@ pub fn folder(kind: &str) -> PathBuf {
     match kind {
         "AppImage" => root,
         "ZIP" => root.join("ZIP"),
+        "RPM" => root.join("RPM"),
         "DEB" => root.join("DEB"),
         _ => root.join("Orbit"),
     }
@@ -200,6 +236,8 @@ pub fn kind(name: &str) -> &'static str {
     }
     if n.ends_with(".zip") {
         "ZIP"
+    } else if n.ends_with(".rpm") {
+        "RPM"
     } else if n.ends_with(".deb") {
         "DEB"
     } else if n.ends_with(".appimage") {
@@ -223,6 +261,7 @@ pub fn matches_file(path: &Path, k: &str) -> bool {
     match k {
         "Executable" => n >= 20 && h.starts_with(b"\x7fELF\x02\x01") && h[18..20] == [62, 0],
         "ZIP" => n >= 22 && (h.starts_with(b"PK\x03\x04") || h.starts_with(b"PK\x05\x06")),
+        "RPM" => n == 24 && h.starts_with(&[0xed, 0xab, 0xee, 0xdb]),
         "DEB" => h.starts_with(b"!<arch>\ndebian-binary"),
         _ => n > 0,
     }
@@ -234,6 +273,7 @@ pub fn store(src: &Path, dest: &Path, k: &str) -> std::io::Result<()> {
     }
     let parent = dest.parent().unwrap();
     fs::create_dir_all(parent)?;
+    transfers::space(parent, src.metadata()?.len())?;
     let tmp = parent.join(format!(".{}.part", glib::uuid_string_random()));
     let result = (|| {
         let mut f = fs::File::create_new(&tmp)?;
@@ -248,76 +288,10 @@ pub fn store(src: &Path, dest: &Path, k: &str) -> std::io::Result<()> {
         fs::hard_link(&tmp, dest)
     })();
     let _ = fs::remove_file(tmp);
-    result
-}
-fn transfer(
-    url: &str,
-    dest: &Path,
-    size: Option<u64>,
-    bytes: Arc<std::sync::atomic::AtomicU64>,
-) -> std::io::Result<()> {
-    use std::process::Stdio;
-    let name = dest.file_name().unwrap().to_string_lossy();
-    if dest.exists() {
-        return Err(std::io::Error::other("Файл уже есть в библиотеке"));
+    if result.is_ok() && k == "AppImage" {
+        launchers::appimage(dest)?;
+        launchers::refresh()
     }
-    let tmp = std::env::temp_dir().join(format!("orbit-{}", glib::uuid_string_random()));
-    let mut file = fs::File::create_new(&tmp)?;
-    let result = (|| {
-        for attempt in 0..3 {
-            if attempt > 0 {
-                std::thread::sleep(Duration::from_secs(attempt));
-                file.set_len(0)?;
-                std::io::Seek::rewind(&mut file)?;
-                bytes.store(0, std::sync::atomic::Ordering::Relaxed);
-            }
-            let mut child = Command::new("curl")
-                .args([
-                    "-q",
-                    "-fsSL",
-                    "--proto",
-                    "=https",
-                    "--connect-timeout",
-                    "15",
-                    "--speed-limit",
-                    "128",
-                    "--speed-time",
-                    "40",
-                    "--max-time",
-                    "900",
-                    "--max-filesize",
-                    "4294967296",
-                    url,
-                ])
-                .stdout(Stdio::piped())
-                .spawn()?;
-            let mut buf = [0; 65536];
-            let mut pipe = child.stdout.take().unwrap();
-            let mut total = 0;
-            loop {
-                let n = pipe.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                file.write_all(&buf[..n])?;
-                total += n as u64;
-                bytes.store(total, std::sync::atomic::Ordering::Relaxed)
-            }
-            let status = child.wait()?;
-            if status.success() && size.is_none_or(|n| n == total) {
-                return store(&tmp, dest, kind(&name));
-            }
-            if attempt == 2 || status.code() == Some(22) {
-                return Err(std::io::Error::other(if status.success() {
-                    format!("Неполный файл · {total} байт")
-                } else {
-                    format!("Ошибка загрузки · curl {status}")
-                }));
-            }
-        }
-        unreachable!()
-    })();
-    let _ = fs::remove_file(tmp);
     result
 }
 pub fn installer(path: &Path) -> Option<Vec<String>> {
@@ -325,6 +299,9 @@ pub fn installer(path: &Path) -> Option<Vec<String>> {
         return None;
     }
     let n = path.file_name()?.to_str()?.to_lowercase();
+    if n.ends_with(".rpm") {
+        return repos::rpm_file(path);
+    }
     if n.ends_with(".deb") {
         return deb::command(path);
     }
@@ -343,7 +320,9 @@ pub fn download(
     url: &str,
     size: Option<u64>,
     page: Option<glib::WeakRef<Panel>>,
+    digest: Option<&str>,
 ) -> Panel {
+    let digest = digest.unwrap_or("").to_string();
     let p = Panel::new(Vertical, 4);
     if name.contains('/')
         || name.starts_with('.')
@@ -368,75 +347,15 @@ pub fn download(
     b.set_tooltip_text(Some(&url));
     b.set_halign(gtk::Align::Start);
     p.append(&b);
-    let progress = gtk::ProgressBar::new();
-    progress.set_show_text(true);
-    progress.set_visible(false);
-    p.append(&progress);
     b.connect_clicked(move |b| {
-        b.set_sensitive(false);
-        progress.set_visible(true);
-        let bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let count = bytes.clone();
-        let bar = progress.clone();
-        let id = glib::timeout_add_local(Duration::from_millis(120), move || {
-            let n = count.load(std::sync::atomic::Ordering::Relaxed);
-            if let Some(total) = size.filter(|n| *n != 0) {
-                bar.set_fraction((n as f64 / total as f64).min(1.))
-            } else {
-                bar.pulse()
-            }
-            let mut msg = format!("{:.1} MiB", n as f64 / 1048576.);
-            if let Some(total) = size.filter(|t| *t > 0) {
-                msg.push_str(&format!(
-                    " / {:.1} MiB · {:.0}%",
-                    total as f64 / 1048576.,
-                    bar.fraction() * 100.
-                ))
-            }
-            bar.set_text(Some(&msg));
-            glib::ControlFlow::Continue
-        });
-        let (u, d, bar, b, c, page) = (
+        transfers::enqueue(
+            b,
             url.clone(),
             dest.clone(),
-            progress.clone(),
-            b.clone(),
+            size,
             cmd.clone(),
             page.clone(),
-        );
-        let path = d.clone();
-        task(
-            move || transfer(&u, &d, size, bytes),
-            move |res| {
-                id.remove();
-                match res {
-                    Err(e) => {
-                        bar.set_text(Some(&e.to_string()));
-                        b.set_sensitive(true)
-                    }
-                    Ok(()) => {
-                        bar.set_fraction(1.);
-                        bar.set_text(Some(&path.display().to_string()));
-                        if let Some(cmd) = c {
-                            let action = terminal_owned(cmd);
-                            action.emit_clicked();
-                            if !action.is_sensitive() {
-                                bar.set_text(Some("Файл скачан. Менеджер пакетов недоступен."))
-                            }
-                        }
-                        if let Some(panel) = page.and_then(|w| w.upgrade()) {
-                            while let Some(c) = panel.first_child() {
-                                panel.remove(&c)
-                            }
-                            portable_page(
-                                &panel,
-                                "",
-                                kind(path.file_name().unwrap().to_str().unwrap()),
-                            )
-                        }
-                    }
-                }
-            },
+            digest.clone(),
         )
     });
     p
@@ -464,11 +383,10 @@ fn live_vido() {
         .unwrap()
         .2;
     let dest = tmp.join("vido.deb");
-    transfer(
+    transfers::test_transfer(
         a["browser_download_url"].as_str().unwrap(),
         &dest,
         a["size"].as_u64(),
-        Default::default(),
     )
     .unwrap();
     assert!(matches_file(&dest, "DEB"));
@@ -492,6 +410,14 @@ fn library_formats() {
     assert!(store(&src, &dest, "ZIP").is_err());
     assert!(!matches_file(&dest, "DEB"));
     assert!(!matches_file(&dest, "AppImage"));
+    assert!(!matches_file(&dest, "RPM"));
+    let mut rpm = [0; 96];
+    rpm[..4].copy_from_slice(&[0xed, 0xab, 0xee, 0xdb]);
+    fs::write(&src, rpm).unwrap();
+    let copy = dir.join("package.rpm");
+    store(&src, &copy, kind("package.RPM")).unwrap();
+    assert!(matches_file(&copy, "RPM"));
+    fs::remove_file(copy).unwrap();
     fs::remove_file(dest).unwrap();
     fs::remove_file(src).unwrap();
     fs::remove_dir(dir).unwrap();

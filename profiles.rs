@@ -85,6 +85,9 @@ pub fn creator(a: App) -> Button {
             meta.append(&bio);
             header.append(&meta);
             p.append(&header);
+            if let Some((owner, _)) = a.repo.split_once('/').filter(|(u, _)| *u != "canek565") {
+                p.append(&following::button_for(owner));
+            }
             if let Some(login) = a.repo.split_once('/').map(|x| x.0).filter(|x| valid(x)) {
                 task(
                     move || json(&format!("https://api.github.com/users/{login}")),
@@ -105,7 +108,7 @@ pub fn creator(a: App) -> Button {
                     },
                 );
             }
-            let apps: Vec<_> = extended()
+            let apps: Vec<_> = projects::all()
                 .iter()
                 .copied()
                 .filter(|other| author(*other).eq_ignore_ascii_case(&name))
@@ -152,6 +155,12 @@ pub fn maintainer(owner: &str) -> Button {
     })
 }
 pub fn flat_id(a: App) -> &'static str {
+    if a.repo.eq_ignore_ascii_case("canek565/PulseDesk") {
+        return "io.github.canek565.PulseDesk";
+    }
+    if a.repo == "canek565/vido" {
+        return "io.github.canek565.Vido";
+    }
     if a.repo == "canek565/youtify-site" {
         "io.github.canek565.Youtify"
     } else {
@@ -177,7 +186,13 @@ fn package_apps(manager: &str, flag: &str, id: &str) -> Vec<gio::AppInfo> {
         .map(|o| launchers(&String::from_utf8_lossy(&o.stdout)))
         .unwrap_or_default()
 }
-fn confirm(p: &Panel, target: &str, action: Button, apps: Vec<gio::AppInfo>) {
+fn confirm(
+    p: &Panel,
+    target: &str,
+    action: Button,
+    apps: Vec<gio::AppInfo>,
+    update: Option<Vec<String>>,
+) {
     let row = Panel::new(Horizontal, 10);
     row.add_css_class("card");
     let title = label(target, "strong");
@@ -201,6 +216,14 @@ fn confirm(p: &Panel, target: &str, action: Button, apps: Vec<gio::AppInfo>) {
             }
         });
         row.append(&launch);
+    }
+    if let Some(cmd) = update {
+        let b = button("Обновить", {
+            let cmd = cmd.clone();
+            move || jobs::update(cmd.clone())
+        });
+        b.set_tooltip_text(Some(&cmd.join(" ")));
+        row.append(&b)
     }
     let select = Button::with_label(tr("Удалить"));
     select.add_css_class("destructive-action");
@@ -249,36 +272,94 @@ pub fn pacman(p: &Panel, id: &str) {
             .output()
             .is_ok_and(|o| o.status.success())
     {
+        let sync = Command::new("pacman")
+            .args(["-Si", id])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        let update = if sync {
+            Some(vec![
+                "sudo".into(),
+                "pacman".into(),
+                "-S".into(),
+                "--needed".into(),
+                id.into(),
+            ])
+        } else {
+            None
+        };
         confirm(
             p,
             &format!("pacman  ·  {id}"),
             terminal_owned(vec!["sudo".into(), "pacman".into(), "-R".into(), id.into()]),
             package_apps("pacman", "-Qlq", id),
-        )
-    }
-}
-pub fn remove_controls(p: &Panel, a: App) {
-    if valid(a.exe) && exists("dpkg-query") {
-        let file = format!("/usr/bin/{}", a.exe);
-        if let Ok(out) = Command::new("dpkg-query").args(["-S", &file]).output() {
-            let result = String::from_utf8_lossy(&out.stdout);
-            if let Some((pkg, path)) = result.trim().split_once(": ") {
-                if out.status.success() && path == file && valid(pkg) {
-                    confirm(
-                        p,
-                        &format!("DEB · {pkg}"),
-                        terminal_owned(vec![
-                            "sudo".into(),
-                            "apt".into(),
-                            "remove".into(),
-                            pkg.into(),
-                        ]),
-                        package_apps("dpkg-query", "-L", pkg),
-                    );
-                }
-            }
+            update,
+        );
+        if !sync && aur_setup::helper().is_some() {
+            let name = id.to_owned();
+            let weak = p.downgrade();
+            task(
+                move || {
+                    let v = json(&format!(
+                        "https://aur.archlinux.org/rpc/v5/info?arg%5B%5D={}",
+                        name.replace('+', "%2B")
+                    ));
+                    (v["results"][0]["Name"] == name).then_some(name)
+                },
+                move |result| {
+                    if let (Some(panel), Some(name), Ok(exe)) =
+                        (weak.upgrade(), result, std::env::current_exe())
+                    {
+                        let link_url = format!("https://aur.archlinux.org/packages/{name}");
+                        let row = Panel::new(Horizontal, 8);
+                        row.append(&link(&format!("AUR · {name} ↗"), link_url));
+                        row.append(&button(
+                            &format!("{} · AUR · ClamAV", tr("Обновить")),
+                            move || {
+                                jobs::start(vec![
+                                    exe.display().to_string(),
+                                    "--aur-deb".into(),
+                                    name.clone(),
+                                ])
+                            },
+                        ));
+                        panel.append(&row);
+                    }
+                },
+            );
         }
     }
+}
+pub fn deb(p: &Panel, id: &str) {
+    confirm(
+        p,
+        &format!("DEB · {id}"),
+        terminal_owned(vec![
+            "sudo".into(),
+            "apt".into(),
+            "remove".into(),
+            id.into(),
+        ]),
+        package_apps("dpkg-query", "-L", id),
+        Some(vec![
+            "sudo".into(),
+            "apt".into(),
+            "install".into(),
+            "--only-upgrade".into(),
+            id.into(),
+        ]),
+    );
+}
+pub fn rpm(p: &Panel, tool: &str, id: &str, d: gio::DesktopAppInfo) {
+    confirm(
+        p,
+        &format!("{tool} · {id}"),
+        terminal_owned(vec!["sudo".into(), tool.into(), "remove".into(), id.into()]),
+        vec![d.upcast()],
+        Some(vec!["sudo".into(), tool.into(), "update".into(), id.into()]),
+    );
+}
+pub fn remove_controls(p: &Panel, a: App) {
+    inventory::local(p, a);
     pacman(p, a.arch);
     if a.aur != a.arch {
         pacman(p, a.aur)
@@ -302,6 +383,12 @@ pub fn remove_controls(p: &Panel, a: App) {
                 .ok()
                 .into_iter()
                 .collect(),
+                Some(vec![
+                    "flatpak".into(),
+                    "update".into(),
+                    scope.into(),
+                    id.into(),
+                ]),
             )
         }
     }
@@ -329,7 +416,7 @@ pub fn remove_controls(p: &Panel, a: App) {
                 }
                 b.parent().unwrap().parent().unwrap().set_visible(false)
             });
-            confirm(p, &target, action, apps)
+            confirm(p, &target, action, apps, None)
         }
     }
 }
@@ -341,6 +428,7 @@ fn creators() {
         4
     );
     assert_eq!(flat_id(apps[0]), "io.github.canek565.Youtify");
+    assert_eq!(flat_id(apps[3]), "io.github.canek565.Vido");
     assert_ne!(author(apps[0]), author(apps[4]));
 }
 

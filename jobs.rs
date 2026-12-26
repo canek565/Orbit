@@ -55,8 +55,15 @@ fn percent(line: &str) -> Option<f64> {
 }
 fn execute(args: Vec<String>, tx: mpsc::Sender<String>) -> Result<(), String> {
     let a = prepare(args);
-    let mut child = Command::new(&a[0])
-        .args(&a[1..])
+    let mut command = if a[0] == "OrbitWine" {
+        let _ = tx.send("Проверка установщика Windows…".into());
+        wine::prepare(&a)?
+    } else {
+        let mut c = Command::new(&a[0]);
+        c.args(&a[1..]);
+        c
+    };
+    let mut child = command
         .env("PAGER", "cat")
         .env("GIT_PAGER", "cat")
         .env("NO_COLOR", "1")
@@ -105,6 +112,18 @@ fn execute(args: Vec<String>, tx: mpsc::Sender<String>) -> Result<(), String> {
     }
 }
 pub fn start(args: Vec<String>) {
+    let summary = library::summary(&args);
+    run_task(args, summary)
+}
+pub fn update(args: Vec<String>) {
+    let summary = format!(
+        "{} · {}",
+        tr("Обновить"),
+        args.last().map(String::as_str).unwrap_or("")
+    );
+    run_task(args, summary)
+}
+fn run_task(args: Vec<String>, summary: String) {
     PANEL.with(|panel| {
         if BUSY.with(|b| b.replace(true)) {
             panel.append(&label(
@@ -148,6 +167,8 @@ pub fn start(args: Vec<String>) {
             .build();
         exp.set_child(Some(&sc));
         panel.append(&exp);
+
+        let flat = args[0] == "flatpak";
         let (tx, rx) = mpsc::channel();
         let (done, result) = mpsc::channel();
         std::thread::spawn(move || {
@@ -190,11 +211,16 @@ pub fn start(args: Vec<String>) {
                     return glib::ControlFlow::Continue;
                 }
                 Ok(Ok(())) => {
+                    library::record(&summary, true);
+                    inventory::reset();
+                    launchers::after_job(flat);
+
                     title.set_text("Готово");
                     bar.set_fraction(1.);
                     last.set_text("Операция успешно завершена")
                 }
                 other => {
+                    library::record(&summary, false);
                     title.set_text(&format!(
                         "Операция прервана · {}",
                         other.ok().and_then(Result::err).unwrap_or_default()
@@ -225,4 +251,8 @@ fn gui_commands() {
         ]),
         ["pkexec", "apt", "-y", "install", "a b.deb"]
     );
+}
+
+pub fn busy() -> bool {
+    BUSY.with(|b| b.get())
 }

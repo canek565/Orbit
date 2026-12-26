@@ -1,6 +1,6 @@
 use super::*;
 
-fn scope() -> Result<Option<&'static str>, ()> {
+pub fn scope() -> Result<Option<&'static str>, ()> {
     for flag in ["--user", "--system"] {
         let out = Command::new("flatpak")
             .args(["remotes", flag, "--columns=name"])

@@ -1,9 +1,30 @@
+mod appearance;
 mod aur_setup;
+mod background;
 mod deb;
+mod discover;
 mod downloads;
+mod feeds;
 mod flatpak_setup;
+mod following;
+mod games;
+mod github;
+mod home;
+mod inventory;
 mod jobs;
+mod launchers;
+mod library;
 mod profiles;
+mod projects;
+mod radar;
+mod ratings;
+mod recommend;
+mod repos;
+mod rollback;
+mod safety;
+mod snaps;
+mod transfers;
+mod wine;
 use gtk::{gdk, gio, glib, prelude::*, Box as Panel, Button, Label, Orientation::*};
 use serde_json::Value;
 use std::{fs, path::PathBuf, process::Command};
@@ -32,6 +53,7 @@ fn config() -> PathBuf {
     glib::user_config_dir().join("orbit-store/theme")
 }
 fn theme(css: &gtk::CssProvider, i: usize) {
+    let i = appearance::resolve(i);
     let p: Vec<_> = THEMES
         .lines()
         .nth(i)
@@ -40,15 +62,19 @@ fn theme(css: &gtk::CssProvider, i: usize) {
         .collect();
     let (bg, c, a) = (p[1], p[2], p[3]);
     let (left, right, _) = PALETTES[i];
+    let a = appearance::accent(a);
+    let ink = appearance::ink(&a);
+    let padding = [6, 12, 18][appearance::size()];
     let fg = if i >= 18 { "202437" } else { "f3f6ff" };
     css.load_from_data(&format!("button.chip{{padding:5px 11px;border-radius:18px;min-height:20px;}} searchentry{{padding:6px 12px;}} headerbar{{background:#{bg};color:#{fg};}} .letter{{background:#4946a6;color:white;font-size:22px;border-radius:14px;}} window,.base{{background:#{bg};color:#{fg};}}
 label{{color:inherit;}} button,entry,.side,.card{{background:#{c};color:#{fg};border:1px solid alpha(#{fg},.09);border-radius:14px;padding:11px;box-shadow:none;text-shadow:none;}}
 button:checked,button:hover,button.selected{{background:alpha(#{a},.18);border-color:#{a};color:#{a};}}
-button.nav{{background:transparent;border-color:transparent;}}button.nav:hover{{background:alpha(#{a},.10);}}
+button.nav,button.selected{{padding:8px 11px;}}button.nav{{background:transparent;border-color:transparent;}}button.nav:hover{{background:alpha(#{a},.10);}}
 .side{{border-radius:0;padding:18px 12px;}} .hero{{background:linear-gradient(115deg,#{left},#{right});color:white;padding:18px;border-radius:20px;}}
-.title{{font-size:27px;font-weight:800;}} .head{{font-size:18px;font-weight:700;}} .strong{{font-size:15px;font-weight:700;}} .hint{{opacity:.74;font-size:13px;}}
-.badge,.brand{{color:#{a};font-weight:bold;}}.badge{{background:alpha(#{a},.12);border-radius:8px;padding:4px 7px;font-size:11px;}}
-.primary{{background:#{a};color:#{bg};font-weight:bold;}} .tile{{padding:12px;}} .orbit{{font-size:64px;}}"));
+.rating{{font-size:13px;font-weight:bold;color:#{a};}} .title{{font-size:27px;font-weight:800;}} .head{{font-size:18px;font-weight:700;}} .strong{{font-size:15px;font-weight:700;}} .hint{{opacity:.74;font-size:13px;}}
+.badge,.brand{{color:#{a};font-weight:bold;}}.badge{{background:alpha(#{a},.12);border-radius:8px;padding:4px 5px;font-size:11px;}}
+scrollbar,scrollbar trough{{background:transparent;border:none;box-shadow:none;}} scrollbar slider{{background:alpha(#{fg},.3);border:2px solid transparent;border-radius:10px;min-width:6px;min-height:6px;}} scrollbar slider:hover{{background:alpha(#{a},.75);}} scrollbar.vertical{{min-width:10px;}} scrollbar.horizontal{{min-height:10px;}}
+.primary{{background:#{a};color:#{ink};font-weight:bold;}} .tile{{padding:{padding}px;}} .orbit{{font-size:64px;}}"));
 }
 fn label(s: &str, class: &str) -> Label {
     let l = Label::new(Some(tr(s)));
@@ -124,8 +150,10 @@ fn image(im: gtk::Image, url: String) {
         },
     )
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct App {
+    local_image: &'static str,
+    desktop: &'static str,
     developer: &'static str,
     arch: &'static str,
     cached: &'static str,
@@ -147,6 +175,8 @@ fn catalog() -> Vec<App> {
             v.resize(9, "");
             App {
                 developer: "",
+                local_image: "",
+                desktop: "",
                 arch: "",
                 cached: "",
                 cat: v[0],
@@ -164,11 +194,12 @@ fn catalog() -> Vec<App> {
 }
 impl App {
     fn installed(self) -> bool {
-        (!self.arch.is_empty() && installed_arch().contains(self.arch))
-            || (!self.aur.is_empty() && installed_arch().contains(self.aur))
+        !self.local_image.is_empty()
+            || inventory::arch(self.arch)
+            || inventory::arch(self.aur)
             || exists(self.exe)
-            || gio::DesktopAppInfo::new(&format!("{}.desktop", self.exe)).is_some()
             || self.flat_installed()
+            || inventory::desktop(self).is_some()
     }
     fn flat_installed(self) -> bool {
         !profiles::flat_id(self).is_empty()
@@ -187,6 +218,7 @@ impl App {
             (self.repo, "GitHub"),
             (self.repo, "ZIP"),
             (self.portable, "AppImage"),
+            (self.local_image, "AppImage"),
         ]
         .into_iter()
         .filter_map(|(id, s)| (!id.is_empty()).then_some(s))
@@ -194,6 +226,9 @@ impl App {
     }
     fn icon(self) -> gtk::Widget {
         let data: &'static [u8] = match self.name {
+            _ if self.repo.eq_ignore_ascii_case("canek565/PulseDesk") => {
+                include_bytes!("PulseDesk.png")
+            }
             "Youtify" => include_bytes!("youtify.png"),
             "DriverRadar" => include_bytes!("DriverRadar.svg"),
             "izupro" => include_bytes!("favicon.ico"),
@@ -212,6 +247,13 @@ impl App {
                 let i = gtk::Image::from_pixbuf(Some(&pb));
                 i.set_pixel_size(48);
                 return i.upcast();
+            }
+        }
+        if !self.desktop.is_empty() {
+            if let Some(icon) = gio::DesktopAppInfo::new(self.desktop).and_then(|d| d.icon()) {
+                let im = gtk::Image::from_gicon(&icon);
+                im.set_pixel_size(48);
+                return im.upcast();
             }
         }
         if !self.flat.is_empty() {
@@ -291,13 +333,15 @@ fn terminal(args: Vec<&'static str>) -> Button {
     terminal_owned(args.into_iter().map(String::from).collect())
 }
 fn terminal_owned(args: Vec<String>) -> Button {
-    let install = args
-        .get(1)
-        .is_some_and(|x| matches!(x.as_str(), "--aur-deb" | "--install-deb" | "install" | "-S"))
-        || (args[0] == "sudo"
-            && args
-                .get(2)
-                .is_some_and(|x| matches!(x.as_str(), "-S" | "install" | "add")))
+    let install = args.get(1).is_some_and(|x| {
+        matches!(
+            x.as_str(),
+            "--aur-deb" | "--install-deb" | "install" | "uninstall" | "-S"
+        )
+    }) || (args[0] == "sudo"
+        && args
+            .get(2)
+            .is_some_and(|x| matches!(x.as_str(), "-S" | "install" | "add")))
         || args[0] == "bash"
         || (args[0] == "sh"
             && args
@@ -392,6 +436,9 @@ fn releases(panel: &Panel, repo: &'static str, update: bool) {
                     return;
                 }
             }
+            if update {
+                rollback::offer(&panel, r);
+            }
             if update && downloads::show(&panel, repo, &serde_json::json!([r])) {
                 status.set_text(&format!("Orbit Store   ·   {tag}"));
                 return;
@@ -404,7 +451,13 @@ fn releases(panel: &Panel, repo: &'static str, update: bool) {
                     asset["browser_download_url"].as_str(),
                 ) {
                     if url.starts_with(&format!("https://github.com/{repo}/releases/download/")) {
-                        let b = downloads::download(name, url, asset["size"].as_u64(), None);
+                        let b = downloads::download(
+                            name,
+                            url,
+                            asset["size"].as_u64(),
+                            None,
+                            asset["digest"].as_str(),
+                        );
                         b.set_halign(gtk::Align::Start);
                         panel.append(&b);
                         count += 1
@@ -420,6 +473,7 @@ fn releases(panel: &Panel, repo: &'static str, update: bool) {
 fn gallery(p: &Panel, a: App, description: Label) {
     let row = Panel::new(Horizontal, 12);
     let sc = gtk::ScrolledWindow::builder()
+        .overlay_scrolling(false)
         .vscrollbar_policy(gtk::PolicyType::Never)
         .child(&row)
         .build();
@@ -431,6 +485,9 @@ fn gallery(p: &Panel, a: App, description: Label) {
         move || {
             let mut urls = vec![];
             let mut details = String::new();
+            if a.repo == "canek565/DriverRadar" {
+                urls.push("embedded:driver-radar".into());
+            }
             if a.name == "izupro" {
                 for file in ["preview", "tracks"] {
                     urls.push(format!(
@@ -471,11 +528,9 @@ fn gallery(p: &Panel, a: App, description: Label) {
                     .collect::<Vec<_>>()
                     .join(" ")
                     .replace("&amp;", "&");
-                let mut text = d.chars().take(460).collect::<String>();
-                if text.len() < d.len() {
-                    text.push('…')
+                if !d.is_empty() {
+                    description.set_text(&d)
                 }
-                description.set_text(&text)
             }
             let Some(row) = weak.upgrade() else { return };
             msg.set_text(tr("У проекта нет доступных скриншотов"));
@@ -485,7 +540,13 @@ fn gallery(p: &Panel, a: App, description: Label) {
                 let photos = photos.clone();
                 let m = msg.clone();
                 task(
-                    move || get(&u),
+                    move || {
+                        if u == "embedded:driver-radar" {
+                            Some(include_bytes!("driver-radar.png").to_vec())
+                        } else {
+                            get(&u)
+                        }
+                    },
                     move |data| {
                         if let (Some(row), Some(bytes)) = (w.upgrade(), data) {
                             let stream = gio::MemoryInputStream::from_bytes(
@@ -508,8 +569,8 @@ fn gallery(p: &Panel, a: App, description: Label) {
                                 let b = button("", move || {
                                     if let Some(w) = parent
                                         .upgrade()
-                                        .and_then(|r| r.root())
-                                        .and_then(|r| r.downcast::<gtk::Window>().ok())
+                                        .and_then(|r| r.ancestor(gtk::Stack::static_type()))
+                                        .and_then(|r| r.downcast::<gtk::Stack>().ok())
                                     {
                                         viewer(&w, index, photos.clone())
                                     }
@@ -557,7 +618,12 @@ fn detail(a: App, stack: &gtk::Stack) {
     info.append(&about);
     downloads::platforms(a, &info);
     row.append(&info);
-    row.append(&profiles::creator(a));
+    let actions = Panel::new(Vertical, 6);
+    actions.set_valign(gtk::Align::Center);
+    actions.append(&profiles::creator(a));
+    recommend::append(&actions, a);
+    actions.append(&library::favorite(a));
+    row.append(&actions);
     p.append(&row);
     row.add_css_class("card");
     profiles::remove_controls(&p, a);
@@ -566,11 +632,27 @@ fn detail(a: App, stack: &gtk::Stack) {
         tags.append(&label(src, "badge"))
     }
     info.append(&tags);
-    let section = Panel::new(Horizontal, 18);
-    let text = Panel::new(Vertical, 10);
+    info.append(&ratings::badge(a, true));
+    discover::details(&info, a);
+    if let Some(n) = popularity(a.flat) {
+        info.append(&label(
+            &format!("Flathub · {n} {}", tr("установок за месяц")),
+            "hint",
+        ))
+    }
+    let section = Panel::new(Vertical, 10);
+    let text = Panel::new(Vertical, 5);
     text.add_css_class("card");
     text.set_hexpand(true);
-    text.append(&label("О приложении", "head"));
+    let heading = Panel::new(Horizontal, 10);
+    let heading_label = label("О приложении", "strong");
+    heading_label.set_hexpand(true);
+    heading.append(&heading_label);
+    let more = gtk::ToggleButton::with_label(tr("Подробнее"));
+    more.add_css_class("chip");
+    more.set_visible(false);
+    heading.append(&more);
+    text.append(&heading);
     let content = if LANG.get() != 0 {
         tr(a.desc)
     } else {
@@ -585,10 +667,38 @@ _=>a.desc}
     let description = label(content, "normal");
     description.set_wrap(true);
     description.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    description.set_max_width_chars(58);
+    description.set_max_width_chars(76);
+    description.set_lines(4);
+    description.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let target = description.clone();
+    more.connect_toggled(move |b| {
+        let expanded = b.is_active();
+        target.set_lines(if expanded { -1 } else { 4 });
+        target.set_ellipsize(if expanded {
+            gtk::pango::EllipsizeMode::None
+        } else {
+            gtk::pango::EllipsizeMode::End
+        });
+        b.set_label(tr(if expanded {
+            "Свернуть"
+        } else {
+            "Подробнее"
+        }));
+    });
+    let weak = more.downgrade();
+    let desc = description.downgrade();
+    glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+        let (Some(b), Some(l)) = (weak.upgrade(), desc.upgrade()) else {
+            return glib::ControlFlow::Break;
+        };
+        if l.is_mapped() && l.width() > 0 && !b.is_active() {
+            b.set_visible(l.layout().is_ellipsized())
+        }
+        glib::ControlFlow::Continue
+    });
     description.set_selectable(true);
     text.append(&description);
-    if !a.flat.is_empty() || a.name == "izupro" {
+    if !a.flat.is_empty() || matches!(a.name, "izupro" | "DriverRadar") {
         let pics = Panel::new(Vertical, 0);
         pics.set_hexpand(true);
         pics.set_width_request(330);
@@ -597,7 +707,9 @@ _=>a.desc}
     }
     section.append(&text);
     p.append(&section);
-    p.append(&label("Способы установки", "head"));
+    if !a.sources().is_empty() {
+        p.append(&label("Способы установки", "head"));
+    }
     if !a.arch.is_empty() {
         p.append(&terminal(vec!["sudo", "pacman", "-S", a.arch]));
     }
@@ -610,7 +722,8 @@ _=>a.desc}
         if !flatpak_setup::offer(&p) && !a.flat_installed() {
             r.append(&flatpak_setup::install(&[a.flat]));
         }
-        p.append(&r)
+        p.append(&r);
+        safety::permissions(&p, a.flat)
     }
     if !a.aur.is_empty() {
         let r = Panel::new(Horizontal, 10);
@@ -641,17 +754,27 @@ _=>a.desc}
         p.append(&r);
         let assets = Panel::new(Vertical, 8);
         p.append(&assets);
-        releases(&assets, a.repo, false);
+        if a.repo == "canek565/DriverRadar" {
+            radar::section(&assets);
+            radar::hardware(&assets)
+        } else {
+            releases(&assets, a.repo, false);
+        }
         let extra = gtk::Expander::new(Some(tr("↓  ZIP с исходниками")));
         extra.set_child(Some(&downloads::download(
             &format!("{}-source.zip", a.repo.replace('/', "-")),
             &format!("https://github.com/{}/archive/HEAD.zip", a.repo),
             None,
             None,
+            None,
         )));
         p.append(&extra);
     }
-    let sc = gtk::ScrolledWindow::builder().child(&p).build();
+    library::similar(&p, a);
+    let sc = gtk::ScrolledWindow::builder()
+        .overlay_scrolling(false)
+        .child(&p)
+        .build();
     stack.add_named(&sc, Some("detail"));
     stack.set_visible_child_name("detail");
     back.grab_focus();
@@ -691,7 +814,11 @@ fn card(a: App) -> Button {
             .ancestor(gtk::Stack::static_type())
             .and_then(|c| c.downcast::<gtk::Stack>().ok())
         {
-            if stack.visible_child_name().as_deref() == Some("profile") {
+            if stack
+                .visible_child_name()
+                .as_deref()
+                .is_some_and(|n| matches!(n, "profile" | "detail"))
+            {
                 pop(&stack, "list");
             }
             detail(a, &stack)
@@ -700,21 +827,34 @@ fn card(a: App) -> Button {
     b.add_css_class("tile");
 
     let r = Panel::new(Horizontal, 12);
-    r.append(&a.icon());
-    let col = Panel::new(Vertical, 4);
+    let icon = a.icon();
+    let n = appearance::size();
+    let pixels = [36, 48, 64][n];
+    if let Some(img) = icon.downcast_ref::<gtk::Image>() {
+        img.set_pixel_size(pixels)
+    } else {
+        icon.set_size_request(pixels, pixels)
+    }
+    r.append(&icon);
+    let col = Panel::new(Vertical, [2, 4, 7][n]);
     let title = label(a.name, "strong");
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    title.set_max_width_chars(22);
-    col.append(&title);
+    title.set_max_width_chars([14, 18, 26][n]);
+    let head = Panel::new(Horizontal, 6);
+    title.set_hexpand(true);
+    head.append(&title);
+    head.append(&ratings::badge(a, false));
+    col.set_hexpand(true);
+    col.append(&head);
     let d = label(a.desc, "hint");
     d.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    d.set_max_width_chars(23);
+    d.set_max_width_chars([15, 21, 29][n]);
     d.set_tooltip_text(Some(tr(a.desc)));
     col.append(&d);
     downloads::platforms(a, &col);
     r.append(&col);
 
-    let badges = Panel::new(Horizontal, 5);
+    let badges = Panel::new(Horizontal, 3);
     for s in a.sources() {
         badges.append(&label(s, "badge"))
     }
@@ -729,15 +869,32 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
     while let Some(c) = body.first_child() {
         body.remove(&c)
     }
+    if page == "Игры" {
+        games::page(body, q);
+        return;
+    }
+    if page == "Избранное" {
+        library::favorites(body, q);
+        return;
+    }
+    if page == "История" {
+        library::history(body, q);
+        return;
+    }
     if page == "AUR" {
         aur_page(body, q);
         return;
     }
-    if matches!(page, "AppImage" | "ZIP" | "DEB") {
+    if matches!(page, "Snap" | "APT") {
+        repos::page(body, page, q);
+        return;
+    }
+    if matches!(page, "AppImage" | "ZIP" | "DEB" | "RPM") {
         portable_page(body, q, page);
         return;
     }
-    if matches!(page, "Обзор" | "Flatpak" | "Установлено") || page == "Главная" && !q.is_empty()
+    if matches!(page, "Обзор" | "Flatpak" | "Установлено" | "GitHub")
+        || page == "Главная" && !q.is_empty()
     {
         browse(
             body,
@@ -781,6 +938,9 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         row.append(&b);
         body.append(&row);
         body.append(&area);
+        rollback::settings(body);
+        launchers::repair(body);
+        background::settings(body);
         let languages = DICT.lines().next().unwrap().split('|').collect::<Vec<_>>();
         let chooser = gtk::DropDown::from_strings(&languages);
         chooser.set_selected(LANG.get() as u32);
@@ -803,19 +963,26 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
             {
                 glib::idle_add_local_once(move || {
                     if let Some(app) = win.application() {
+                        win.destroy();
                         ui(&app);
-                        win.close()
                     }
                 });
             }
         });
+        appearance::settings(body, css);
         body.append(&label("Цветовая тема", "head"));
         let g = grid();
-        let active = fs::read_to_string(config())
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .unwrap_or(0);
-        let mut first = None;
+        let active = appearance::selected();
+        let sys = gtk::ToggleButton::with_label(tr("Следовать теме системы"));
+        sys.set_active(active == 20);
+        let provider = css.clone();
+        sys.connect_toggled(move |b| {
+            if b.is_active() && background::set("theme", 20) {
+                theme(&provider, 20)
+            }
+        });
+        body.append(&sys);
+        let mut first = Some(sys);
         for (i, line) in THEMES.lines().enumerate() {
             let v: Vec<_> = line.split_whitespace().collect();
             let provider = css.clone();
@@ -862,6 +1029,10 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
     }
     if page == "Обновления" {
         body.append(&label("Обновления", "title"));
+        github::controls(body);
+        feeds::controls(body);
+        radar::section(body);
+        radar::hardware(body);
         body.append(&label(
             "Команды откроются в терминале. Проверьте список пакетов перед подтверждением.",
             "hint",
@@ -882,25 +1053,17 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         return;
     }
     if page == "Главная" && q.is_empty() {
-        let hero = Panel::new(Horizontal, 16);
-        hero.add_css_class("hero");
-        let text = Panel::new(Vertical, 10);
-        text.set_hexpand(true);
-        text.append(&label("ORBIT    /    LINUX", "strong"));
-        text.append(&label("Приложения для Linux", "title"));
-        text.append(&label(
-            "Выберите приложение и удобный источник установки.",
-            "normal",
-        ));
-        hero.append(&text);
-        hero.append(&logo(90));
-        body.append(&hero)
+        home::show(body)
     } else {
         body.append(&label(page, "title"))
     }
+
     let mut last = "";
     let mut g = grid();
-    for mut a in catalog() {
+    let mut featured = catalog();
+    let pos = featured.iter().take_while(|a| a.cat == "canek565").count();
+    featured.splice(pos..pos, projects::extra());
+    for mut a in featured {
         if let Some(found) = extended()
             .iter()
             .find(|x| x.name == a.name && x.flat == a.flat)
@@ -943,6 +1106,15 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         }
         g.insert(&card(a), -1)
     }
+    if page == "Главная" {
+        let next = button("Перейти в обзор", || home::go("Обзор"));
+        next.add_css_class("primary");
+        next.set_margin_top(10);
+        next.set_margin_bottom(14);
+        next.set_halign(gtk::Align::Center);
+        next.set_width_request(240);
+        body.append(&next)
+    }
     if last.is_empty() {
         body.append(&label("В каталоге нет совпадений", "hint"))
     }
@@ -958,6 +1130,8 @@ fn logo(n: i32) -> gtk::Image {
     im
 }
 fn ui(app: &gtk::Application) {
+    ratings::init();
+    discover::load();
     let win = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Orbit Store")
@@ -966,33 +1140,35 @@ fn ui(app: &gtk::Application) {
         .build();
     win.set_icon_name(Some("io.github.canek565.Orbit"));
     let css = gtk::CssProvider::new();
-    theme(
-        &css,
-        fs::read_to_string(config())
-            .ok()
-            .and_then(|s| s.parse::<usize>().ok())
-            .filter(|i| *i < 20)
-            .unwrap_or(0),
-    );
+    let _ = fs::create_dir_all(config().parent().unwrap());
+    theme(&css, appearance::selected());
+    appearance::watch(&win, &css);
+    win.set_opacity(background::pref("opacity", 100).clamp(75, 100) as f64 / 100.);
     gtk::style_context_add_provider_for_display(
         &gdk::Display::default().unwrap(),
         &css,
         gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
     );
     let root = Panel::new(Horizontal, 0);
-    let side = Panel::new(Vertical, 6);
+    let side = Panel::new(Vertical, 2);
     side.add_css_class("side");
     side.set_width_request(190);
     let brand = Panel::new(Horizontal, 10);
     brand.append(&logo(42));
     brand.append(&label("Orbit Store", "head"));
-    brand.set_margin_bottom(22);
+    brand.set_margin_bottom(8);
     side.append(&brand);
-    root.append(&side);
+    let sidebar = gtk::ScrolledWindow::builder()
+        .overlay_scrolling(false)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&side)
+        .build();
+    root.append(&sidebar);
     let main = Panel::new(Vertical, 14);
     main.set_hexpand(true);
     pad(&main, 22);
     let stack = gtk::Stack::new();
+    appearance::transition(&stack);
     stack.set_hexpand(true);
     stack.set_hhomogeneous(false);
     stack.set_vhomogeneous(false);
@@ -1002,7 +1178,9 @@ fn ui(app: &gtk::Application) {
     search.set_placeholder_text(Some(tr("Поиск приложений и пакетов")));
     main.append(&search);
     let body = Panel::new(Vertical, 12);
+    body.set_margin_end(8);
     let sc = gtk::ScrolledWindow::builder()
+        .overlay_scrolling(false)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vexpand(true)
         .child(&body)
@@ -1012,6 +1190,9 @@ fn ui(app: &gtk::Application) {
     for (name, _icon) in [
         ("Главная", "go-home"),
         ("Обзор", "view-grid"),
+        ("Игры", "applications-games"),
+        ("Избранное", "starred"),
+        ("История", "history"),
         ("Установлено", "emblem-ok"),
         ("Обновления", "view-refresh"),
         ("Flatpak", "folder"),
@@ -1019,9 +1200,15 @@ fn ui(app: &gtk::Application) {
         ("GitHub", "folder-remote"),
         ("ZIP", "folder"),
         ("DEB", "folder"),
+        ("RPM", "folder"),
+        ("Snap", "folder"),
+        ("APT", "folder"),
         ("AppImage", "application-x-executable"),
         ("Настройки", "preferences-system"),
     ] {
+        if name == "APT" && !deb::native() {
+            continue;
+        }
         if name == "Flatpak" {
             side.append(&label("ИСТОЧНИКИ", "hint"))
         }
@@ -1034,6 +1221,9 @@ fn ui(app: &gtk::Application) {
         let r = Panel::new(Horizontal, 12);
         r.append(&nav_icon(name));
         r.append(&label(name, "normal"));
+        if name == "Обновления" {
+            radar::watch(&r)
+        }
         b.set_child(Some(&r));
         b.add_css_class(if name == "Главная" {
             "selected"
@@ -1047,12 +1237,10 @@ fn ui(app: &gtk::Application) {
             body.downgrade(),
             sc.downgrade(),
         );
+        let weak_stack = stack.downgrade();
         b.connect_clicked(move |b| {
             let side = b.parent().unwrap();
-            if let Some(stack) = side
-                .next_sibling()
-                .and_then(|w| w.downcast::<gtk::Stack>().ok())
-            {
+            if let Some(stack) = weak_stack.upgrade() {
                 pop(&stack, "list")
             }
             let mut next = side.first_child();
@@ -1065,6 +1253,7 @@ fn ui(app: &gtk::Application) {
             }
             b.remove_css_class("nav");
             b.add_css_class("selected");
+            inventory::reset();
             p.set(name);
             let s = s.upgrade().unwrap();
             s.set_text("");
@@ -1072,8 +1261,41 @@ fn ui(app: &gtk::Application) {
             scroll.upgrade().unwrap().vadjustment().set_value(0.);
             render(&content.upgrade().unwrap(), name, "", &c)
         });
+        home::remember(name, &b);
         side.append(&b)
     }
+    let favpage = page.clone();
+    let favbody = body.downgrade();
+    let entry = search.downgrade();
+    main.connect_map(move |_| {
+        if favpage.get() == "Избранное" {
+            if let (Some(p), Some(entry)) = (favbody.upgrade(), entry.upgrade()) {
+                while let Some(w) = p.first_child() {
+                    p.remove(&w)
+                }
+                library::favorites(&p, &entry.text())
+            }
+        }
+    });
+    let current = page.clone();
+    let container = body.downgrade();
+    let input = search.downgrade();
+    let style = css.clone();
+    projects::init(move || {
+        if matches!(
+            current.get(),
+            "Главная" | "GitHub" | "Обзор" | "Flatpak" | "AUR"
+        ) {
+            if let (Some(p), Some(q)) = (container.upgrade(), input.upgrade()) {
+                if current.get() == "GitHub" && !q.text().is_empty() {
+                    return;
+                }
+                render(&p, current.get(), &q.text(), &style)
+            }
+        }
+    });
+    following::init();
+    feeds::init();
     let os = label(&distro(), "badge");
     os.set_max_width_chars(22);
     os.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -1081,7 +1303,18 @@ fn ui(app: &gtk::Application) {
     side.append(&label(&format!("    v{VERSION}   ·   canek565"), "hint"));
     render(&body, "Главная", "", &css);
     search.connect_search_changed(move |s| render(&body, page.get(), &s.text(), &css));
-    win.set_child(Some(&jobs::mount(&root)));
+    let outer = jobs::mount(&root);
+    transfers::mount(&outer);
+    win.set_child(Some(&outer));
+    background::init();
+    win.connect_close_request(|w| {
+        if background::hide() {
+            w.hide();
+            return glib::Propagation::Stop;
+        }
+        transfers::shutdown();
+        glib::Propagation::Proceed
+    });
     win.present();
 }
 fn install_user() -> std::io::Result<()> {
@@ -1094,9 +1327,7 @@ fn install_user() -> std::io::Result<()> {
     }
     let exe = std::env::current_exe()?;
     if exe != bin {
-        let tmp = bin.with_file_name(format!("orbit-{}", glib::uuid_string_random()));
-        fs::copy(&exe, &tmp)?;
-        fs::rename(tmp, &bin)?;
+        rollback::install(&exe)?;
     }
     fs::write(icon, include_bytes!("orbit.svg"))?;
     let entry = include_str!("io.github.canek565.Orbit.desktop")
@@ -1106,6 +1337,19 @@ fn install_user() -> std::io::Result<()> {
     Ok(())
 }
 fn main() -> glib::ExitCode {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--repair-menu")) {
+        return match launchers::sync() {
+            Ok(n) => {
+                println!("Ярлыки · {n}");
+                glib::ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--install")) {
         return match install_user() {
             Ok(()) => glib::ExitCode::SUCCESS,
@@ -1142,7 +1386,17 @@ fn main() -> glib::ExitCode {
     let app = gtk::Application::builder()
         .application_id("io.github.canek565.Orbit")
         .build();
-    app.connect_activate(ui);
+    app.connect_startup(background::tray);
+    app.connect_activate(|app| {
+        if let Some(w) = app
+            .active_window()
+            .or_else(|| app.windows().into_iter().next())
+        {
+            w.present()
+        } else {
+            ui(app)
+        }
+    });
     app.run()
 }
 #[test]
@@ -1173,14 +1427,18 @@ fn tr(s: &str) -> &str {
 }
 fn nav_icon(name: &str) -> gtk::Image {
     let path=match name{
+"Избранное"=>"M12 21L3 12C-3 4 7 0 12 7C17 0 27 4 21 12Z",
+"История"=>"M3 12A9 9 0 1 0 6 5L3 8 M3 3V8H8 M12 7V12L16 15",
 "Главная"=>"M3 10L12 3 21 10V21H15V14H9V21H3Z",
+"Игры"=>"M7 5H17Q20 5 21 11L22 17Q21 21 18 18L15 15H9L6 18Q3 21 2 17L3 11Q4 5 7 5Z M5 10H11 M8 7V13 M16 11H17 M18 8H19",
 "Обзор"=>"M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z",
 "Установлено"=>"M21 12A9 9 0 1 1 12 3Q15 3 17 4 M8 11L12 15 21 5",
 "Обновления"=>"M4 10A8 8 0 0 1 19 8L20 9 M20 4V9H15 M20 14A8 8 0 0 1 5 16L4 15H9 M4 15V20",
 "Flatpak"=>"M2 7L12 2 22 7V17L12 22 2 17Z M2 7L12 12 22 7 M12 12V22 M7 5L17 10",
 "AUR"=>"M2 21L12 2 22 21 15 18Q12 9 9 18Z M7 11L12 14",
 "GitHub"=>"M9 21V18Q9 16 10 16C2 15 3 8 5 7L5 3 9 5Q12 4 15 5L19 3 19 7C22 11 20 15 14 16Q15 16 15 18V21 M9 19C4 21 6 17 3 17",
-"DEB"=>"M3 7L12 2 21 7V17L12 22 3 17Z M3 7L12 12 21 7 M12 12V22 M8 5L17 10",
+"RPM"|"APT"|"DEB"=>"M3 7L12 2 21 7V17L12 22 3 17Z M3 7L12 12 21 7 M12 12V22 M8 5L17 10",
+"Snap"=>"M3 4L17 10L10 20Z M3 4L10 12L17 10L18 4L22 7L17 10",
 "ZIP"=>"M5 2H15L20 7V22H5Z M15 2V7H20 M10 3H12 M12 6H14 M10 9H12 M12 12H14 M10 15H14V18H10Z",
 "AppImage"=>"M3 7L7 3H17L21 7V20H3Z M3 7H21 M12 10V17 M9 14L12 17 15 14",
 _=>"M2 7H7 M11 7H22 M7 5H11V9H7Z M2 17H13 M17 17H22 M13 15H17V19H13Z"};
@@ -1281,9 +1539,18 @@ fn extended() -> &'static [App] {
                     || !id
                         .bytes()
                         .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
-                    || !seen.insert(id.into())
                     || field("name").is_empty()
                 {
+                    continue;
+                }
+                discover::record(id, root, arch);
+                if root
+                    .descendants()
+                    .any(|n| n.has_tag_name("category") && n.text() == Some("Emulator"))
+                {
+                    games::mark(id)
+                }
+                if !seen.insert(id.into()) {
                     continue;
                 }
                 let cat = root
@@ -1318,9 +1585,14 @@ fn extended() -> &'static [App] {
                 if arch {
                     if let Some(found) = list.iter_mut().find(|a| {
                         !a.flat.is_empty()
-                            && (a.flat == field("id").trim_end_matches(".desktop") || a.exe == id)
+                            && (a.flat == field("id").trim_end_matches(".desktop")
+                                || a.exe == id
+                                || (a.flat == "com.discordapp.Discord" && id == "discord"))
                     }) {
                         found.arch = save(id);
+                        if found.repo.is_empty() {
+                            found.repo = following::metadata(root)
+                        }
                         continue;
                     }
                     let icon = field("icon");
@@ -1330,6 +1602,8 @@ fn extended() -> &'static [App] {
                     }
                 }
                 list.push(App {
+                    local_image: "",
+                    desktop: save(field("launchable")),
                     developer: save(
                         root.children()
                             .find(|n| n.has_tag_name("developer"))
@@ -1345,12 +1619,13 @@ fn extended() -> &'static [App] {
                     cat: CATS[cat + 1],
                     exe: "",
                     aur: "",
-                    repo: "",
+                    repo: following::metadata(root),
                     site: save(site),
                     portable: "",
                 });
             }
         }
+        inventory::native_ids(&mut list);
         list.sort_by_cached_key(|a| a.name.to_lowercase());
         list
     })
@@ -1368,37 +1643,87 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     while let Some(c) = p.first_child() {
         p.remove(&c)
     }
-    let mut list = extended()
+    let local;
+    let source = if page == "Установлено" {
+        local = inventory::list();
+        local.as_slice()
+    } else {
+        local = projects::all();
+        local.as_slice()
+    };
+    let base = |a: &App| {
+        (page != "GitHub" || !a.repo.is_empty())
+            && (page != "Flatpak" || !a.flat.is_empty())
+            && (cat == "Все" || category(*a) == cat)
+            && discover::matches(page, *a)
+    };
+    let mut list = source
         .iter()
         .copied()
         .filter(|a| {
-            (page != "Flatpak" || !a.flat.is_empty())
-                && (page != "Установлено" || a.installed())
-                && (cat == "Все" || category(*a) == cat)
+            base(a)
                 && (q.is_empty()
                     || format!("{} {} {} {} {}", a.name, a.flat, a.repo, tr(a.desc), a.arch)
                         .to_lowercase()
                         .contains(&q))
         })
         .collect::<Vec<_>>();
+    let fuzzy = list.is_empty() && (4..=48).contains(&q.chars().count());
+    if fuzzy {
+        list.extend(
+            source
+                .iter()
+                .copied()
+                .filter(|a| base(a) && discover::similar(&q, *a)),
+        )
+    }
+    if page == "GitHub" {
+        let mut seen = std::collections::HashSet::new();
+        list.retain(|a| !a.repo.is_empty() && seen.insert(a.repo.to_ascii_lowercase()));
+    }
     let head = Panel::new(Horizontal, 12);
     let title = label(page, "title");
     title.set_hexpand(true);
     head.append(&title);
     head.append(&label(&format!("{} {}", list.len(), tr("пакетов")), "hint"));
-    let sort = gtk::DropDown::from_strings(&[tr("По алфавиту"), tr("По популярности")]);
-    sort.set_tooltip_text(Some(
-        "Flathub · установки за последний месяц. Без статистики — в конце.",
-    ));
-    sort.set_selected(POPULAR.get() as u32);
+    let sort = gtk::DropDown::from_strings(&[
+        tr("По алфавиту"),
+        tr("По популярности"),
+        tr("По оценкам"),
+        tr("По числу оценок"),
+        tr("Сначала свежие"),
+        tr("Сначала маленькие"),
+        tr("Сначала большие"),
+    ]);
+    sort.set_selected(SORT_MODE.get());
     head.append(&sort);
-    if POPULAR.get() {
-        list.sort_by_key(|a| std::cmp::Reverse(popularity(a.flat)))
+    match SORT_MODE.get() {
+        mode @ 4..=6 => discover::sort(&mut list, mode),
+        1 => {
+            sort.set_tooltip_text(Some(
+                "Flathub · установки за последний месяц. Без статистики — в конце.",
+            ));
+            list.sort_by_key(|a| std::cmp::Reverse(popularity(a.flat)))
+        }
+        2 | 3 => {
+            sort.set_tooltip_text(Some("GNOME ODRS · ★ 5 → 1"));
+            let weak = sort.downgrade();
+            let body = p.downgrade();
+            let query = q.clone();
+            ratings::sort(&mut list, SORT_MODE.get() == 3, move || {
+                if let (Some(sort), Some(p)) = (weak.upgrade(), body.upgrade()) {
+                    if matches!(sort.selected(), 2 | 3) && sort.is_ancestor(&p) {
+                        browse(&p, page, query, cat, limit, select)
+                    }
+                }
+            });
+        }
+        _ => (),
     }
     let weak = p.downgrade();
     let query = q.clone();
     sort.connect_selected_notify(move |s| {
-        POPULAR.set(s.selected() == 1);
+        SORT_MODE.set(s.selected());
         if let Some(p) = weak.upgrade() {
             let q = query.clone();
             glib::idle_add_local_once(move || browse(&p, page, q, cat, 40, select));
@@ -1421,7 +1746,18 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         },
         redraw(cat, limit, !select),
     ));
+    let change = redraw(cat, limit, select);
+    let view = button(if LIST_VIEW.get() { "▦" } else { "☰" }, move || {
+        LIST_VIEW.set(!LIST_VIEW.get());
+        change()
+    });
+    view.set_tooltip_text(Some(tr("Сетка / список")));
+    head.append(&view);
     p.append(&head);
+    if page == "GitHub" {
+        following::controls(p);
+        github::online(p, &q);
+    }
     if page == "Flatpak" {
         flatpak_setup::offer(p);
     }
@@ -1437,11 +1773,15 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         filters.insert(&b, -1)
     }
     p.append(&filters);
+    discover::controls(p, page, redraw(cat, limit, select));
+    if fuzzy && !list.is_empty() {
+        p.append(&label("Возможно, вы искали", "head"))
+    }
     let batch = Panel::new(Vertical, 0);
     p.append(&batch);
     let ids = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let g = grid();
-    g.set_max_children_per_line(5);
+    g.set_max_children_per_line(if LIST_VIEW.get() { 1 } else { 5 });
     p.append(&g);
     let empty = list.is_empty();
     let iter = std::cell::RefCell::new(list.into_iter());
@@ -1488,18 +1828,7 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         p.append(&label("В каталоге нет совпадений", "hint"))
     }
 }
-fn viewer(
-    parent: &gtk::Window,
-    start: usize,
-    photos: std::rc::Rc<std::cell::RefCell<Vec<Vec<u8>>>>,
-) {
-    let Some(stack) = parent
-        .child()
-        .and_then(|w| w.last_child())
-        .and_then(|w| w.downcast::<gtk::Stack>().ok())
-    else {
-        return;
-    };
+fn viewer(stack: &gtk::Stack, start: usize, photos: std::rc::Rc<std::cell::RefCell<Vec<Vec<u8>>>>) {
     let p = Panel::new(Vertical, 10);
     pad(&p, 12);
     let pic = gtk::Picture::new();
@@ -1532,8 +1861,29 @@ fn viewer(
     row.append(&button("←", move || prev(-1)));
     row.append(&count_label);
     row.append(&button("→", move || next(1)));
+    let Some(window) = stack.root().and_then(|r| r.downcast::<gtk::Window>().ok()) else {
+        return;
+    };
+    let initial = window.is_fullscreen();
+    let win = window.downgrade();
+    let weak = stack.downgrade();
+    let full = gtk::ToggleButton::with_label(tr("На весь экран"));
+    full.set_tooltip_text(Some("F11"));
+    full.connect_toggled(move |b| {
+        if let (Some(win), Some(st)) = (win.upgrade(), weak.upgrade()) {
+            if let Some(side) = st.prev_sibling() {
+                side.set_visible(!b.is_active())
+            }
+            if !initial {
+                win.set_fullscreened(b.is_active())
+            }
+        }
+    });
+    row.append(&full);
     let w = stack.downgrade();
+    let reset = full.clone();
     row.append(&button("✕", move || {
+        reset.set_active(false);
         if let Some(w) = w.upgrade() {
             pop(&w, "detail")
         }
@@ -1546,6 +1896,8 @@ fn viewer(
         match key {
             gdk::Key::Left => show(-1),
             gdk::Key::Right => show(1),
+            gdk::Key::F11 => full.set_active(!full.is_active()),
+            gdk::Key::Escape if full.is_active() => full.set_active(false),
             gdk::Key::Escape => {
                 if let Some(w) = w.upgrade() {
                     pop(&w, "detail")
@@ -1559,7 +1911,9 @@ fn viewer(
     p.add_controller(keys);
     p.set_focusable(true);
     stack.add_named(&p, Some("viewer"));
+    stack.set_transition_duration(0);
     stack.set_visible_child_name("viewer");
+    stack.set_transition_duration(170);
     p.grab_focus();
 }
 fn miniature(v: &[&str], i: usize) -> gtk::Picture {
@@ -1619,21 +1973,18 @@ fn distro() -> String {
     })
     .unwrap_or("Linux".into())
 }
-fn installed_arch() -> &'static std::collections::HashSet<String> {
-    static SET: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
-    SET.get_or_init(|| {
-        Command::new("pacman")
-            .arg("-Qq")
-            .output()
-            .ok()
-            .map(|r| {
-                String::from_utf8_lossy(&r.stdout)
-                    .lines()
-                    .map(String::from)
-                    .collect()
-            })
-            .unwrap_or_default()
-    })
+fn installed_arch() -> std::collections::HashSet<String> {
+    Command::new("pacman")
+        .arg("-Qq")
+        .output()
+        .ok()
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 fn valid(s: &str) -> bool {
     s.len() < 180
@@ -1707,6 +2058,7 @@ fn scan(name: &str) -> (bool, String) {
 }
 fn scan_controls(p: &Panel, name: &'static str) {
     aur_setup::offer(p);
+    safety::recipe(p, name);
     let status = label(
         "Проверяется только архив AUR. Загрузки скрипта и зависимости не проверяются.",
         "hint",
@@ -1745,29 +2097,6 @@ fn scan_controls(p: &Panel, name: &'static str) {
         p.append(&terminal(vec!["sudo", "freshclam"]))
     }
 }
-fn aur_index() -> Option<&'static Vec<String>> {
-    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    if let Some(v) = NAMES.get() {
-        return Some(v);
-    }
-    let d = get("https://aur.archlinux.org/packages.gz")?;
-    let data = if d.starts_with(&[31, 139]) {
-        pipe("gzip", &["-dc"], &d)?.stdout
-    } else {
-        d
-    };
-    let v: Vec<_> = String::from_utf8(data)
-        .ok()?
-        .lines()
-        .filter(|s| valid(s))
-        .map(String::from)
-        .collect();
-    if v.len() < 100 {
-        return None;
-    }
-    let _ = NAMES.set(v);
-    NAMES.get()
-}
 fn aur_page(body: &Panel, q: &str) {
     body.append(&label("AUR", "title"));
     aur_setup::offer(body);
@@ -1777,7 +2106,7 @@ fn aur_page(body: &Panel, q: &str) {
     body.append(&target);
     let w = target.downgrade();
     let query = q.to_lowercase();
-    task(aur_index, move |names| {
+    task(feeds::aur, move |names| {
         let Some(target) = w.upgrade() else { return };
         let Some(names) = names else {
             status.set_text("Индекс недоступен. Откройте поиск на сайте AUR.");
@@ -1787,7 +2116,7 @@ fn aur_page(body: &Panel, q: &str) {
         let hits: Vec<_> = names
             .iter()
             .filter(|s| s.contains(&query))
-            .map(|s| s.as_str())
+            .cloned()
             .collect();
         status.set_text(&format!(
             "{} {}   ·   ClamAV   ·   Arch Linux",
@@ -1801,6 +2130,7 @@ fn aur_page(body: &Panel, q: &str) {
         more.connect_clicked(move |btn| {
             let mut iter = items.borrow_mut();
             for name in iter.by_ref().take(45) {
+                let name = inventory::save(&name);
                 let b = Button::new();
                 let row = Panel::new(Horizontal, 8);
                 row.append(&label("AUR", "badge"));
@@ -1856,7 +2186,10 @@ fn aur_page(body: &Panel, q: &str) {
                     ));
                     profiles::pacman(&p, name);
                     scan_controls(&p, name);
-                    let sc = gtk::ScrolledWindow::builder().child(&p).build();
+                    let sc = gtk::ScrolledWindow::builder()
+                        .overlay_scrolling(false)
+                        .child(&p)
+                        .build();
                     st.add_named(&sc, Some("detail"));
                     st.set_visible_child_name("detail")
                 });
@@ -1879,6 +2212,7 @@ fn appimage(path: &std::path::Path) -> bool {
 fn portable_page(p: &Panel, q: &str, k: &'static str) {
     let dir = downloads::folder(k);
     let head = Panel::new(Horizontal, 10);
+    head.set_widget_name(&format!("portable-{k}"));
     let title = label(if k == "DEB" { "DEB-пакеты" } else { k }, "title");
     title.set_hexpand(true);
     head.append(&title);
@@ -2003,6 +2337,7 @@ fn portable_page(p: &Panel, q: &str, k: &'static str) {
                             url,
                             a["size"].as_u64(),
                             Some(w.clone()),
+                            a["digest"].as_str(),
                         ))
                     }
                     if out.first_child().is_some() {
@@ -2022,6 +2357,7 @@ fn portable_page(p: &Panel, q: &str, k: &'static str) {
                         &format!("https://github.com/{repo}/archive/HEAD.zip"),
                         None,
                         Some(w.clone()),
+                        None,
                     ))
                 }
             },
@@ -2069,6 +2405,10 @@ fn portable_page(p: &Panel, q: &str, k: &'static str) {
         group.append(&row);
         if k == "DEB" {
             deb::actions(&row, &group, path.clone())
+        } else if k == "RPM" {
+            if let Some(cmd) = downloads::installer(&path) {
+                row.append(&repos::install(cmd))
+            }
         }
         let del = Button::with_label("В корзину");
         let r = group.downgrade();
@@ -2080,6 +2420,9 @@ fn portable_page(p: &Panel, q: &str, k: &'static str) {
             }
             match gio::File::for_path(&path).trash(None::<&gio::Cancellable>) {
                 Ok(()) => {
+                    if k == "AppImage" {
+                        launchers::remove(&path)
+                    }
                     if let Some(r) = r.upgrade() {
                         r.set_visible(false)
                     }
@@ -2092,6 +2435,9 @@ fn portable_page(p: &Panel, q: &str, k: &'static str) {
     }
     if n == 0 {
         p.append(&label(&format!("Нет файлов {k}"), "hint"))
+    }
+    if k == "RPM" {
+        repos::page(p, k, q)
     }
 }
 #[test]
@@ -2115,12 +2461,12 @@ fn local_catalog() {
         "{} total, {} arch, {} aur, {}",
         list.len(),
         list.iter().filter(|a| !a.arch.is_empty()).count(),
-        aur_index().unwrap().len(),
+        feeds::aur().unwrap().len(),
         distro()
     );
     assert!(list.iter().any(|a| a.arch == "kate"));
 }
-thread_local! {static POPULAR:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};}
+thread_local! {static LIST_VIEW:std::cell::Cell<bool>=const{std::cell::Cell::new(false)}; static SORT_MODE:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};}
 fn popularity(id: &str) -> Option<u64> {
     static STATS: std::sync::OnceLock<std::collections::HashMap<String, u64>> =
         std::sync::OnceLock::new();
