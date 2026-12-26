@@ -187,3 +187,14 @@ Wine запускает программы Windows с доступом к ваш
 Сохранённые версии|Saved versions|Збережені версії|Gespeicherte Versionen|Versions enregistrées|Versiones guardadas|Versões salvas|Versioni salvate|Zapisane wersje|Kayıtlı sürümler
 Откатить|Revert|Відкотити|Zurücksetzen|Restaurer|Revertir|Reverter|Ripristina|Przywróć|Geri al
 Настроить и установить|Set up and install|Налаштувати й установити|Einrichten und installieren|Configurer et installer|Configurar e instalar|Configurar e instalar|Configura e installa|Skonfiguruj i zainstaluj|Yapılandır ve yükle
+приложений|apps|програм|Apps|applications|aplicaciones|aplicativos|app|aplikacji|uygulama
+Варианты|Variants|Варіанти|Varianten|Variantes|Variantes|Variantes|Varianti|Warianty|Seçenekler
+Моя оценка|My rating|Моя оцінка|Meine Bewertung|Ma note|Mi puntuación|Minha avaliação|Il mio voto|Moja ocena|Puanım
+Личный отзыв|Private review|Особистий відгук|Private Rezension|Avis privé|Reseña privada|Avaliação privada|Recensione privata|Prywatna opinia|Kişisel yorum
+Мои оценки и отзывы|My ratings and reviews|Мої оцінки та відгуки|Meine Bewertungen|Mes notes et avis|Mis valoraciones|Minhas avaliações|Le mie recensioni|Moje oceny i opinie|Puanlarım ve yorumlarım
+По моим оценкам|By my rating|За моїми оцінками|Meine Bewertung|Par ma note|Por mi puntuación|Minha nota|Per mio voto|Moja ocena|Puanıma göre
+Только на этом устройстве · 1–5 ★|Only on this device · 1–5 ★|Лише на цьому пристрої · 1–5 ★|Nur auf diesem Gerät · 1–5 ★|Sur cet appareil uniquement · 1–5 ★|Solo en este dispositivo · 1–5 ★|Apenas neste dispositivo · 1–5 ★|Solo su questo dispositivo · 1–5 ★|Tylko na tym urządzeniu · 1–5 ★|Yalnızca bu cihazda · 1–5 ★
+Выберите оценку|Choose a rating|Виберіть оцінку|Bewertung wählen|Choisissez une note|Elige una puntuación|Escolha uma nota|Scegli un voto|Wybierz ocenę|Puan seçin
+Сохранить|Save|Зберегти|Speichern|Enregistrer|Guardar|Salvar|Salva|Zapisz|Kaydet
+Сохранено|Saved|Збережено|Gespeichert|Enregistré|Guardado|Salvo|Salvato|Zapisano|Kaydedildi
+Удалено|Deleted|Видалено|Gelöscht|Supprimé|Eliminado|Excluído|Eliminato|Usunięto|Silindi

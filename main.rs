@@ -26,12 +26,14 @@ mod radar;
 mod ratings;
 mod recommend;
 mod repos;
+mod reviews;
 mod rollback;
 mod safety;
 mod snap_library;
 mod snaps;
 mod system;
 mod transfers;
+mod variants;
 mod wine;
 use gtk::{gdk, gio, glib, prelude::*, Box as Panel, Button, Label, Orientation::*};
 use serde_json::Value;
@@ -675,6 +677,10 @@ fn pop(stack: &gtk::Stack, target: &str) {
     }
 }
 fn detail(a: App, stack: &gtk::Stack) {
+    detail_variant(std::rc::Rc::new(vec![a]), 0, stack)
+}
+fn detail_variant(variants: std::rc::Rc<Vec<App>>, index: usize, stack: &gtk::Stack) {
+    let a = variants[index];
     inventory::reset();
     let p = Panel::new(Vertical, 14);
     pad(&p, 24);
@@ -686,6 +692,7 @@ fn detail(a: App, stack: &gtk::Stack) {
     });
     back.set_halign(gtk::Align::Start);
     p.append(&back);
+    variants::picker(&p, stack, variants, index);
     let row = Panel::new(Horizontal, 16);
     row.append(&a.icon());
     let info = Panel::new(Vertical, 4);
@@ -787,6 +794,7 @@ _=>a.desc}
     }
     section.append(&text);
     p.append(&section);
+    reviews::detail(&p, a);
     if !a.sources().is_empty() {
         p.append(&label("Способы установки", "head"));
     }
@@ -892,6 +900,20 @@ fn grid() -> gtk::FlowBox {
         .build()
 }
 fn card(a: App) -> Button {
+    group_card(vec![a])
+}
+fn group_card(items: Vec<App>) -> Button {
+    let a = items[0];
+    let mut sources = Vec::new();
+    for item in &items {
+        for source in item.sources() {
+            if !sources.contains(&source) {
+                sources.push(source)
+            }
+        }
+    }
+    let installed = items.iter().any(|item| item.installed());
+    let variants = std::rc::Rc::new(items);
     let b = Button::new();
     b.connect_clicked(move |b| {
         if let Some(stack) = b
@@ -905,7 +927,7 @@ fn card(a: App) -> Button {
             {
                 pop(&stack, "list");
             }
-            detail(a, &stack)
+            detail_variant(variants.clone(), 0, &stack)
         }
     });
     b.add_css_class("tile");
@@ -939,10 +961,10 @@ fn card(a: App) -> Button {
     r.append(&col);
 
     let badges = Panel::new(Horizontal, 3);
-    for s in a.sources() {
+    for s in sources {
         badges.append(&label(s, "badge"))
     }
-    if a.installed() {
+    if installed {
         badges.append(&label("✓", "brand"))
     }
     col.append(&badges);
@@ -1136,6 +1158,7 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
     let mut featured = catalog();
     let pos = featured.iter().take_while(|a| a.cat == "canek565").count();
     featured.splice(pos..pos, projects::extra());
+    let mut matches = Vec::new();
     for mut a in featured {
         if let Some(found) = extended()
             .iter()
@@ -1164,6 +1187,10 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         {
             continue;
         }
+        matches.push(a);
+    }
+    for group in variants::group(matches) {
+        let a = group[0];
         if a.cat != last {
             last = a.cat;
             let h = label(
@@ -1179,7 +1206,7 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
             g = grid();
             body.append(&g)
         }
-        g.insert(&card(a), -1)
+        g.insert(&group_card(group), -1)
     }
     if page == "Главная" {
         let next = button("Перейти в обзор", || home::go("Обзор"));
@@ -1580,6 +1607,87 @@ fn roots() -> [PathBuf; 2] {
             .join("active")
     })
 }
+fn flat_match(list: &[App], pkg: &str, component: &str, name: &str, site: &str) -> Option<usize> {
+    let component = component.trim_end_matches(".desktop");
+    let mut best = 0;
+    let mut found = None;
+    for (i, a) in list.iter().enumerate() {
+        if a.flat.is_empty() || !a.arch.is_empty() {
+            continue;
+        }
+        let score = if a.flat.eq_ignore_ascii_case(component) {
+            3
+        } else if a.exe == pkg || (a.flat == "com.discordapp.Discord" && pkg == "discord") {
+            2
+        } else if a.name.eq_ignore_ascii_case(name)
+            && ((component.eq_ignore_ascii_case(pkg)
+                && a.flat
+                    .rsplit('.')
+                    .next()
+                    .is_some_and(|tail| tail.eq_ignore_ascii_case(pkg)))
+                || (!site.is_empty()
+                    && !matches!(
+                        site,
+                        "archlinux.org"
+                            | "flathub.org"
+                            | "github.com"
+                            | "gitlab.com"
+                            | "sourceforge.net"
+                            | "codeberg.org"
+                    )
+                    && a.site == site
+                    && a.flat
+                        .rsplit('.')
+                        .next()
+                        .is_some_and(|tail| tail.eq_ignore_ascii_case(component))))
+        {
+            1
+        } else {
+            continue;
+        };
+        if score > best {
+            found = Some(i);
+            best = score
+        } else if score == best {
+            found = None
+        }
+    }
+    found
+}
+#[test]
+fn merge_sources() {
+    let a = App {
+        flat: "org.tuxfamily.hatari",
+        name: "Hatari",
+        ..App::default()
+    };
+    assert_eq!(
+        flat_match(&[a], "hatari", "hatari.desktop", "Hatari", ""),
+        Some(0)
+    );
+    assert_eq!(
+        flat_match(&[a], "other", "other.desktop", "Hatari", ""),
+        None
+    );
+    assert_eq!(
+        flat_match(&[a, a], "hatari", "hatari.desktop", "Hatari", ""),
+        None
+    );
+}
+#[test]
+#[ignore = "requires both local AppStream indexes"]
+fn merged_games() {
+    for name in ["Hatari", "Hedgewars"] {
+        let rows = extended()
+            .iter()
+            .filter(|a| a.name == name)
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].arch, name.to_lowercase());
+        assert!(!rows[0].flat.is_empty());
+        println!("{} {} {}", name, rows[0].flat, rows[0].arch);
+    }
+}
 fn extended() -> &'static [App] {
     static LIST: std::sync::OnceLock<Vec<App>> = std::sync::OnceLock::new();
     LIST.get_or_init(|| {
@@ -1682,12 +1790,8 @@ fn extended() -> &'static [App] {
                     .unwrap_or(if arch { "archlinux.org" } else { "flathub.org" });
                 let mut path = String::new();
                 if arch {
-                    if let Some(found) = list.iter_mut().find(|a| {
-                        !a.flat.is_empty()
-                            && (a.flat == field("id").trim_end_matches(".desktop")
-                                || a.exe == id
-                                || (a.flat == "com.discordapp.Discord" && id == "discord"))
-                    }) {
+                    if let Some(index) = flat_match(&list, id, field("id"), field("name"), site) {
+                        let found = &mut list[index];
                         found.arch = save(id);
                         if found.repo.is_empty() {
                             found.repo = following::metadata(root)
@@ -1786,7 +1890,8 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     let title = label(page, "title");
     title.set_hexpand(true);
     head.append(&title);
-    head.append(&label(&format!("{} {}", list.len(), tr("пакетов")), "hint"));
+    let count = label("", "hint");
+    head.append(&count);
     let sort = gtk::DropDown::from_strings(&[
         tr("По алфавиту"),
         tr("По популярности"),
@@ -1795,10 +1900,12 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
         tr("Сначала свежие"),
         tr("Сначала маленькие"),
         tr("Сначала большие"),
+        tr("По моим оценкам"),
     ]);
     sort.set_selected(SORT_MODE.get());
     head.append(&sort);
     match SORT_MODE.get() {
+        7 => reviews::sort(&mut list),
         mode @ 4..=6 => discover::sort(&mut list, mode),
         1 => {
             sort.set_tooltip_text(Some(
@@ -1884,14 +1991,21 @@ fn browse(p: &Panel, page: &'static str, q: String, cat: &'static str, limit: us
     let g = grid();
     g.set_max_children_per_line(if LIST_VIEW.get() { 1 } else { 5 });
     p.append(&g);
+    let list = variants::group(list);
+    count.set_text(&format!("{} {}", list.len(), tr("приложений")));
     let empty = list.is_empty();
     let iter = std::cell::RefCell::new(list.into_iter());
     let more = Button::new();
     more.connect_clicked(move |b| {
         let mut items = iter.borrow_mut();
-        for a in items.by_ref().take(limit) {
+        for group in items.by_ref().take(limit) {
+            let a = group
+                .iter()
+                .find(|a| !a.flat.is_empty())
+                .copied()
+                .unwrap_or(group[0]);
             let r = Panel::new(Horizontal, 4);
-            let b = card(a);
+            let b = group_card(group);
             b.set_hexpand(true);
             r.append(&b);
             if select && !a.flat.is_empty() {

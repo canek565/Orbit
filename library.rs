@@ -31,6 +31,15 @@ pub(super) fn key(a: App) -> String {
     }
     format!("name:{}", a.name)
 }
+fn aliases(a: App) -> BTreeSet<String> {
+    let mut ids = BTreeSet::from([key(a)]);
+    for (prefix, id) in [("arch", a.arch), ("flat", a.flat)] {
+        if !id.is_empty() {
+            ids.insert(format!("{prefix}:{id}"));
+        }
+    }
+    ids
+}
 pub fn favorite(a: App) -> Button {
     let id = key(a);
     let b = Button::new();
@@ -41,14 +50,15 @@ pub fn favorite(a: App) -> Button {
             tr("Избранное")
         ))
     };
-    set(&b, read("favorites.json").contains(&id));
+    let keys = aliases(a);
+    set(&b, read("favorites.json").iter().any(|k| keys.contains(k)));
     b.connect_clicked(move |b| {
         let mut ids = read("favorites.json");
-        let yes = !ids.contains(&id);
+        let yes = !ids.iter().any(|k| keys.contains(k));
         if yes {
             ids.push(id.clone())
         } else {
-            ids.retain(|x| x != &id)
+            ids.retain(|x| !keys.contains(x))
         }
         match write("favorites.json", &ids) {
             Ok(()) => set(b, yes),
@@ -59,22 +69,22 @@ pub fn favorite(a: App) -> Button {
 }
 pub fn favorites(p: &Panel, q: &str) {
     p.append(&label("Избранное", "title"));
+    reviews::list(p, q);
     let mut ids: BTreeSet<_> = read("favorites.json").into_iter().collect();
     let g = grid();
-    let mut found = false;
+    let mut found = Vec::new();
     let query = q.to_lowercase();
     let mut add = |items: &[App], ids: &mut BTreeSet<String>| {
         for &a in items {
             if ids.is_empty() {
                 break;
             }
-            if ids.remove(&key(a))
+            if aliases(a).iter().fold(false, |hit, k| ids.remove(k) || hit)
                 && format!("{} {}", a.name, a.desc)
                     .to_lowercase()
                     .contains(&query)
             {
-                g.insert(&card(a), -1);
-                found = true
+                found.push(a)
             }
         }
     };
@@ -96,8 +106,12 @@ pub fn favorites(p: &Panel, q: &str) {
         })
         .collect::<Vec<_>>();
     add(&missing, &mut ids);
+    let empty = found.is_empty();
+    for group in variants::group(found) {
+        g.insert(&group_card(group), -1)
+    }
     p.append(&g);
-    if !found {
+    if empty {
         p.append(&label("Добавляйте приложения кнопкой ♡ в карточке", "hint"))
     }
 }
