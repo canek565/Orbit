@@ -296,3 +296,11 @@ fn live() {
         latest(&data).unwrap().0
     )
 }
+pub fn pending() -> Option<String> {
+    let version = local()?;
+    STATE.with_borrow(|s| {
+        let (latest, _) = latest(s.data.as_ref()?)?;
+        (!s.stale && latest.cmp_precedence(&version).is_gt())
+            .then(|| format!("DriverRadar    {version} → {latest}"))
+    })
+}

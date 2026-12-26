@@ -313,3 +313,7 @@ fn online() {
         println!("{k}: {n}, updates {:?}", updates.map(|u| u.len()));
     }
 }
+pub fn pending_aur() -> Option<Vec<String>> {
+    let names = aur()?;
+    aur_updates(&names.iter().map(String::as_str).collect())
+}

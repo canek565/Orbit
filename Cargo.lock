@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-store"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "gtk4",
  "libc",

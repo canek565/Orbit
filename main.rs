@@ -15,6 +15,7 @@ mod jobs;
 mod launchers;
 mod library;
 mod maintenance;
+mod portable_settings;
 mod profiles;
 mod projects;
 mod radar;
@@ -946,6 +947,7 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         body.append(&area);
         rollback::settings(body);
         launchers::repair(body);
+        portable_settings::settings(body);
         background::settings(body);
         let languages = DICT.lines().next().unwrap().split('|').collect::<Vec<_>>();
         let chooser = gtk::DropDown::from_strings(&languages);
@@ -1034,29 +1036,7 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
         return;
     }
     if page == "Обновления" {
-        body.append(&label("Обновления", "title"));
         maintenance::updates(body);
-        github::controls(body);
-        feeds::controls(body);
-        radar::section(body);
-        radar::hardware(body);
-        body.append(&label(
-            "Команды откроются в терминале. Проверьте список пакетов перед подтверждением.",
-            "hint",
-        ));
-        for cmd in [
-            vec!["flatpak", "update"],
-            vec!["paru", "-Sua"],
-            vec!["yay", "-Sua"],
-            vec!["sudo", "pacman", "-Syu"],
-            vec!["sudo", "apt", "upgrade"],
-            vec!["sudo", "dnf", "upgrade"],
-            vec!["sudo", "zypper", "update"],
-        ] {
-            if exists(if cmd[0] == "sudo" { cmd[1] } else { cmd[0] }) {
-                body.append(&terminal(cmd))
-            }
-        }
         return;
     }
     if page == "Главная" && q.is_empty() {
@@ -2512,4 +2492,33 @@ fn autoload(panel: &Panel, trigger: Button) {
 fn ranking() {
     assert!(popularity("org.mozilla.firefox").is_some());
     assert!(popularity("").is_none())
+}
+
+fn advanced_updates(p: &Panel) {
+    let exp = gtk::Expander::new(Some("Каталоги, драйверы и ручное обновление"));
+    let panel = Panel::new(Vertical, 10);
+    let body = &panel;
+    github::controls(body);
+    feeds::controls(body);
+    radar::section(body);
+    radar::hardware(body);
+    body.append(&label(
+        "Команды откроются в терминале. Проверьте список пакетов перед подтверждением.",
+        "hint",
+    ));
+    for cmd in [
+        vec!["flatpak", "update"],
+        vec!["paru", "-Sua"],
+        vec!["yay", "-Sua"],
+        vec!["sudo", "pacman", "-Syu"],
+        vec!["sudo", "apt", "upgrade"],
+        vec!["sudo", "dnf", "upgrade"],
+        vec!["sudo", "zypper", "update"],
+    ] {
+        if exists(if cmd[0] == "sudo" { cmd[1] } else { cmd[0] }) {
+            body.append(&terminal(cmd))
+        }
+    }
+    exp.set_child(Some(body));
+    p.append(&exp)
 }

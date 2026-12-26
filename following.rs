@@ -21,7 +21,7 @@ fn save(name: &str, m: &Map) -> bool {
     let _ = fs::create_dir_all(path(name).parent().unwrap());
     glib::file_set_contents(path(name), &serde_json::to_vec(m).unwrap()).is_ok()
 }
-fn login(s: &str) -> bool {
+pub(super) fn login(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 39
         && !s.starts_with('-')

@@ -233,6 +233,7 @@ pub fn page(p: &Panel) {
     p.append(&top);
     let info = Panel::new(Vertical, 10);
     p.append(&info);
+    advanced_updates(p);
     tools(p);
     maintenance::sources(p);
     let extra = Panel::new(Vertical, 10);

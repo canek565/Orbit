@@ -258,85 +258,198 @@ fn scan() -> Vec<(String, Result<Vec<Update>, String>)> {
     results
 }
 pub fn updates(p: &Panel) {
-    if Path::new("/.flatpak-info").exists() || (!exists("flatpak") && !exists("snap")) {
+    let top = Panel::new(Horizontal, 12);
+    let title = label("Обновления", "head");
+    title.set_hexpand(true);
+    top.append(&title);
+    let refresh = button("↻  Обновить список", || {
+        radar::scheduled();
+        home::go("Обновления")
+    });
+    top.append(&refresh);
+    p.append(&top);
+    p.append(&gtk::Separator::new(Horizontal));
+    let items = Panel::new(Vertical, 8);
+    p.append(&items);
+    if Path::new("/.flatpak-info").exists() {
+        note(
+            &items,
+            "Для проверки пакетов хоста нужна нативная версия Orbit.",
+        );
         return;
     }
-    let items = section(p, "Очередь обновлений");
-    let wait = label("Проверка…", "hint");
+    refresh.set_sensitive(false);
+    let wait = gtk::Spinner::new();
+    wait.start();
     items.append(&wait);
-    task(scan, move |results| {
-        items.remove(&wait);
-        let mut choices = vec![];
-        for (name, result) in results {
-            match result {
-                Err(e) => note(&items, &format!("{name} · {e}")),
-                Ok(list) if list.is_empty() => note(&items, &format!("{name} · Нет обновлений")),
-                Ok(list) => {
-                    items.append(&label(&format!("{name} · {}", list.len()), "strong"));
-                    for u in list {
-                        let check = gtk::CheckButton::with_label(&u.title);
-                        check.set_tooltip_text(Some(&u.cmd.join(" ")));
-                        items.append(&check);
-                        choices.push((check, u.cmd));
+    task(
+        || {
+            std::thread::scope(|pool| {
+                let apps = pool.spawn(scan);
+                let aur = pool.spawn(|| {
+                    if exists("pacman") {
+                        Some(feeds::pending_aur())
+                    } else {
+                        None
+                    }
+                });
+                let native = if exists("pacman") || deb::native() && exists("apt-get") {
+                    Some(native_scan(exists("pacman")))
+                } else {
+                    None
+                };
+                (
+                    apps.join().unwrap_or_default(),
+                    native,
+                    aur.join().unwrap_or(None),
+                )
+            })
+        },
+        move |(results, native, aur)| {
+            refresh.set_sensitive(true);
+            items.remove(&wait);
+            let mut checked = Vec::new();
+            if let Some(result) = native {
+                let arch = exists("pacman");
+                let name = if arch { "Arch" } else { "APT" };
+                match result {
+                    Ok(list) => {
+                        checked.push(name.to_owned());
+                        if !list.is_empty() {
+                            native_updates(&items, arch, list)
+                        }
+                    }
+                    Err(e) => {
+                        if arch && !exists("checkupdates") {
+                            note(
+                                &items,
+                                "Arch · установите pacman-contrib для проверки обновлений",
+                            )
+                        } else {
+                            note(&items, &e)
+                        }
                     }
                 }
             }
-        }
-        if choices.is_empty() {
-            return;
-        }
-        let choices = Rc::new(choices);
-        let bar = Panel::new(Horizontal, 8);
-        let all = choices.clone();
-        bar.append(&button("Выбрать все", move || {
-            for (b, _) in all.iter() {
-                b.set_active(true)
-            }
-        }));
-        let none = choices.clone();
-        bar.append(&button("Сбросить", move || {
-            for (b, _) in none.iter() {
-                b.set_active(false)
-            }
-        }));
-        let run = Button::with_label("Обновить выбранные");
-        run.add_css_class("primary");
-        run.set_sensitive(false);
-        for (b, _) in choices.iter() {
-            let weak = Rc::downgrade(&choices);
-            let action = run.downgrade();
-            b.connect_toggled(move |_| {
-                if let (Some(choices), Some(action)) = (weak.upgrade(), action.upgrade()) {
-                    let n = choices.iter().filter(|(b, _)| b.is_active()).count();
-                    action.set_sensitive(n > 0);
-                    action.set_label(&format!("Обновить выбранные · {n}"))
+            if let Some(result) = aur {
+                match result {
+                    Some(rows) => {
+                        checked.push("AUR".into());
+                        if !rows.is_empty() {
+                            let bar = Panel::new(Horizontal, 8);
+                            let l = label("AUR", "strong");
+                            l.set_hexpand(true);
+                            bar.append(&l);
+                            if let Some(helper) = ["paru", "yay"].into_iter().find(|s| exists(s)) {
+                                let b = terminal(vec![helper, "-Sua"]);
+                                b.set_label("Обновить AUR ↗");
+                                bar.append(&b)
+                            }
+                            items.append(&bar);
+                            for text in rows {
+                                package_line(&items, &text)
+                            }
+                        }
+                    }
+                    None => note(&items, "AUR · не удалось проверить обновления"),
                 }
-            });
-        }
-        run.connect_clicked(move |b| {
-            if jobs::busy() {
-                b.set_label("Очередь занята · повторить");
+            }
+            if let Some(text) = radar::pending() {
+                items.append(&button(&text, || home::go("Система")))
+            }
+            let mut choices = vec![];
+            for (name, result) in results {
+                match result {
+                    Err(e) => note(&items, &format!("{name} · {e}")),
+                    Ok(list) if list.is_empty() => checked.push(name),
+                    Ok(list) => {
+                        items.append(&label(&format!("{name} · {}", list.len()), "strong"));
+                        for u in list {
+                            let check = gtk::CheckButton::with_label(&u.title);
+                            check.set_tooltip_text(Some(&u.cmd.join(" ")));
+                            items.append(&check);
+                            choices.push((check, u.cmd));
+                        }
+                    }
+                }
+            }
+            if choices.is_empty() {
+                if items.first_child().is_none() {
+                    let center = Panel::new(Vertical, 16);
+                    center.set_halign(gtk::Align::Center);
+                    center.set_vexpand(true);
+                    center.set_valign(gtk::Align::Center);
+                    items.set_vexpand(true);
+                    let icon = gtk::Image::from_icon_name("view-refresh-symbolic");
+                    icon.set_pixel_size(64);
+                    icon.set_opacity(0.72);
+                    center.append(&icon);
+                    let msg = label(
+                        if checked.is_empty() {
+                            "Нет доступных источников"
+                        } else {
+                            "Обновления отсутствуют"
+                        },
+                        "head",
+                    );
+                    msg.set_tooltip_text(Some(&checked.join(" · ")));
+                    center.append(&msg);
+                    items.append(&center)
+                }
                 return;
             }
-            let commands = choices
-                .iter()
-                .filter(|(c, _)| c.is_active())
-                .map(|(_, cmd)| cmd.clone())
-                .collect();
-            let weak = b.downgrade();
-            jobs::batch(commands, move || {
-                if weak.upgrade().is_some_and(|b| b.root().is_some()) {
-                    home::go("Обновления")
+            let choices = Rc::new(choices);
+            let bar = Panel::new(Horizontal, 8);
+            let all = choices.clone();
+            bar.append(&button("Выбрать все", move || {
+                for (b, _) in all.iter() {
+                    b.set_active(true)
+                }
+            }));
+            let none = choices.clone();
+            bar.append(&button("Сбросить", move || {
+                for (b, _) in none.iter() {
+                    b.set_active(false)
+                }
+            }));
+            let run = Button::with_label("Обновить выбранные");
+            run.add_css_class("primary");
+            run.set_sensitive(false);
+            for (b, _) in choices.iter() {
+                let weak = Rc::downgrade(&choices);
+                let action = run.downgrade();
+                b.connect_toggled(move |_| {
+                    if let (Some(choices), Some(action)) = (weak.upgrade(), action.upgrade()) {
+                        let n = choices.iter().filter(|(b, _)| b.is_active()).count();
+                        action.set_sensitive(n > 0);
+                        action.set_label(&format!("Обновить выбранные · {n}"))
+                    }
+                });
+            }
+            run.connect_clicked(move |b| {
+                if jobs::busy() {
+                    b.set_label("Очередь занята · повторить");
+                    return;
+                }
+                let commands = choices
+                    .iter()
+                    .filter(|(c, _)| c.is_active())
+                    .map(|(_, cmd)| cmd.clone())
+                    .collect();
+                let weak = b.downgrade();
+                jobs::batch(commands, move || {
+                    if weak.upgrade().is_some_and(|b| b.root().is_some()) {
+                        home::go("Обновления")
+                    }
+                });
+                for (c, _) in choices.iter() {
+                    c.set_active(false)
                 }
             });
-            for (c, _) in choices.iter() {
-                c.set_active(false)
-            }
-        });
-        bar.append(&run);
-        items.append(&bar);
-        note(&items,"Установка по очереди. При ошибке очередь остановится. После завершения список обновится автоматически.");
-    })
+            bar.append(&run);
+            items.append(&bar);
+        },
+    )
 }
 #[test]
 fn updates_by_scope() {
@@ -367,4 +480,177 @@ fn updates_by_scope() {
         jobs::prepare(modify("--user", "flathub", false).unwrap()),
         ["flatpak", "remote-modify", "--user", "--disable", "flathub"]
     );
+}
+
+fn native_plan(arch: bool, text: &str) -> Result<Vec<String>, String> {
+    let mut lines = vec![];
+    for line in text.lines().filter(|s| !s.trim().is_empty()) {
+        if arch {
+            let parts: Vec<_> = line.split_whitespace().collect();
+            if let [name, old, "->", new] = parts.as_slice() {
+                lines.push(format!("{name}    {old}  →  {new}"))
+            } else {
+                return Err("Не удалось разобрать ответ checkupdates".into());
+            }
+        } else if let Some(rest) = line.strip_prefix("Inst ") {
+            let mut fields = rest.split_whitespace();
+            let name = fields.next().unwrap_or_default();
+            let old = fields.next().unwrap_or_default().trim_matches(['[', ']']);
+            let new = rest
+                .split_once('(')
+                .and_then(|(_, s)| s.split_whitespace().next())
+                .unwrap_or_default();
+            if name.is_empty() || new.is_empty() {
+                return Err("Не удалось разобрать ответ APT".into());
+            }
+            lines.push(format!("{name}    {old}  →  {new}"))
+        } else if line.starts_with("Remv ") {
+            return Err("APT запрашивает удаление пакетов. Проверьте зависимости вручную.".into());
+        }
+    }
+    Ok(lines)
+}
+fn native_scan(arch: bool) -> Result<Vec<String>, String> {
+    let output = if arch {
+        let result = Command::new("timeout")
+            .args(["60", "checkupdates", "--nocolor"])
+            .env("LC_ALL", "C")
+            .output()
+            .map_err(|e| e.to_string())?;
+        if result.status.code() == Some(2) {
+            return Ok(vec![]);
+        }
+        if !result.status.success() {
+            return Err(format!(
+                "checkupdates · {} {}",
+                result.status,
+                String::from_utf8_lossy(&result.stderr)
+                    .chars()
+                    .take(240)
+                    .collect::<String>()
+            ));
+        }
+        String::from_utf8_lossy(&result.stdout).into_owned()
+    } else {
+        read("apt-get", &["--simulate", "--no-remove", "upgrade"])?
+    };
+    native_plan(arch, &output)
+}
+fn package_line(p: &Panel, text: &str) {
+    let row = Panel::new(Horizontal, 12);
+    let (name, versions) = text.split_once(' ').unwrap_or((text, ""));
+    let icons = gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(p));
+    let icon = if icons.has_icon(name) {
+        gtk::Image::from_icon_name(name)
+    } else {
+        gtk::Image::from_icon_name("package-x-generic")
+    };
+    icon.set_pixel_size(22);
+    icon.set_opacity(0.72);
+    row.append(&icon);
+    let l = label(name, "strong");
+    l.set_hexpand(true);
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    row.append(&l);
+    let v = label(versions.trim(), "hint");
+    v.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    v.set_max_width_chars(45);
+    v.set_tooltip_text(Some(text));
+    row.append(&v);
+    row.set_margin_top(6);
+    row.set_margin_bottom(6);
+    p.append(&row);
+    let line = gtk::Separator::new(Horizontal);
+    line.set_opacity(0.22);
+    p.append(&line)
+}
+fn native_updates(p: &Panel, arch: bool, list: Vec<String>) {
+    let area = Panel::new(Vertical, 6);
+    p.append(&area);
+    let head = Panel::new(Horizontal, 8);
+    area.append(&head);
+    let title = label(
+        &format!(
+            "Система · {}  ({})",
+            if arch { "Arch" } else { "APT" },
+            list.len()
+        ),
+        "strong",
+    );
+    title.set_hexpand(true);
+    head.append(&title);
+    let copy = list.join("\n");
+    let row = head;
+    row.append(&button("Копировать список", move || {
+        if let Some(d) = gdk::Display::default() {
+            d.clipboard().set_text(&copy)
+        }
+    }));
+    let reveal = Button::with_label("Обновить систему…");
+    reveal.set_sensitive(exists("pkexec"));
+    row.append(&reveal);
+    let confirm = Panel::new(Vertical, 8);
+    confirm.set_visible(false);
+    area.append(&confirm);
+    let args = if arch {
+        vec!["sudo", "pacman", "-Syu"]
+    } else {
+        vec!["sudo", "apt-get", "--no-remove", "upgrade"]
+    }
+    .into_iter()
+    .map(String::from)
+    .collect::<Vec<_>>();
+    note(&confirm,"Обновятся все доступные пакеты и зависимости. Состав может отличаться от предварительного списка. Менеджер примет стандартные ответы автоматически. Сохраните работу перед запуском.");
+    note(&confirm, &jobs::prepare(args.clone()).join(" "));
+    let go = Button::with_label("Подтвердить полное обновление");
+    confirm.append(&go);
+    let weak = reveal.downgrade();
+    let group = confirm.downgrade();
+    go.connect_clicked(move |b| {
+        if jobs::busy() {
+            b.set_label("Очередь занята · повторить");
+            return;
+        }
+        let weak = weak.clone();
+        if let Some(c) = group.upgrade() {
+            c.set_visible(false)
+        }
+        if let Some(r) = weak.upgrade() {
+            r.set_sensitive(false)
+        }
+        jobs::batch(vec![args.clone()], move || {
+            if weak.upgrade().is_some_and(|r| r.root().is_some()) {
+                home::go("Обновления")
+            }
+        })
+    });
+    reveal.connect_clicked(move |b| {
+        let show = !confirm.is_visible();
+        confirm.set_visible(show);
+        b.set_label(if show {
+            "Отмена"
+        } else {
+            "Обновить систему…"
+        })
+    });
+    for line in list {
+        package_line(&area, &line)
+    }
+}
+#[test]
+fn preview_packages() {
+    assert_eq!(
+        native_plan(true, "test 1.0-1 -> 2:2.0-3\n").unwrap(),
+        ["test    1.0-1  →  2:2.0-3"]
+    );
+    assert!(native_plan(true, "network error").is_err());
+    assert_eq!(
+        native_plan(
+            false,
+            "Inst test [1] (2 Debian [amd64])\nConf test (2 Debian)"
+        )
+        .unwrap(),
+        ["test    1  →  2"]
+    );
+    assert!(native_plan(false, "Remv test [1]").is_err());
 }
