@@ -22,8 +22,14 @@ pub(super) fn set(name: &str, value: usize) -> bool {
     fs::create_dir_all(path.parent().unwrap()).is_ok()
         && glib::file_set_contents(path, value.to_string().as_bytes()).is_ok()
 }
-fn available(data: Option<String>) -> bool {
-    data.is_some_and(|s| s.lines().any(|id| id.contains('.') && valid(id)))
+fn targets(data: Option<String>, held: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    for id in data.as_deref().unwrap_or("").lines().map(str::trim) {
+        if id.contains('.') && valid(id) && !held(id) {
+            ids.insert(id.to_string());
+        }
+    }
+    ids.into_iter().collect()
 }
 fn auto_check() {
     if !AUTO.get()
@@ -38,7 +44,7 @@ fn auto_check() {
     CHECKING.set(true);
     task(
         || {
-            available(feeds::output(
+            feeds::output(
                 "flatpak",
                 &[
                     "remote-ls",
@@ -47,9 +53,11 @@ fn auto_check() {
                     "--app",
                     "--columns=application",
                 ],
-            ))
+            )
         },
-        |found| {
+        |data| {
+            let ids = targets(data, |id| pref(&format!("hold-{id}"), 0) == 1);
+            let found = !ids.is_empty();
             CHECKING.set(false);
             if !AUTO.get() || (found && jobs::busy()) {
                 return;
@@ -59,7 +67,9 @@ fn auto_check() {
                 jobs::start(
                     ["flatpak", "update", "--user", "--app"]
                         .map(String::from)
-                        .into(),
+                        .into_iter()
+                        .chain(ids)
+                        .collect(),
                 )
             }
         },
@@ -249,8 +259,14 @@ pub fn tray(app: &gtk::Application) {
 }
 #[test]
 fn flatpak_updates() {
-    assert!(!available(None));
-    assert!(!available(Some(String::new())));
-    assert!(!available(Some("Application".into())));
-    assert!(available(Some("org.kde.kate".into())));
+    assert!(targets(None, |_| false).is_empty());
+    assert!(targets(Some("Application".into()), |_| false).is_empty());
+    assert!(targets(Some("org.kde.kate".into()), |_| true).is_empty());
+    assert_eq!(
+        targets(
+            Some("org.kde.kate\norg.kde.kate\norg.test.App\n--a.b".into()),
+            |id| id == "org.test.App"
+        ),
+        ["org.kde.kate"]
+    );
 }

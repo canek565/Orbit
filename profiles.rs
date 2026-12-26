@@ -395,7 +395,8 @@ pub fn remove_controls(p: &Panel, a: App) {
                     scope.into(),
                     id.into(),
                 ]),
-            )
+            );
+            revisions::detail(p, scope, id);
         }
     }
     if a.repo == "canek565/youtify-site" {

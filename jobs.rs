@@ -137,7 +137,7 @@ fn execute(args: Vec<String>, tx: mpsc::Sender<String>, stop: &AtomicBool) -> Re
     let _ = reader.join();
     let _ = t.join();
     if status.success() {
-        Ok(())
+        revisions::verify(&a)
     } else {
         Err(format!("{} · {}", a[0], status))
     }

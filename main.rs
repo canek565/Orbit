@@ -31,6 +31,7 @@ mod ratings;
 mod recommend;
 mod repos;
 mod reviews;
+mod revisions;
 mod rollback;
 mod safety;
 mod snap_library;
