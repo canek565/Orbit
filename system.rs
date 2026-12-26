@@ -234,6 +234,7 @@ pub fn page(p: &Panel) {
     let info = Panel::new(Vertical, 10);
     p.append(&info);
     tools(p);
+    maintenance::sources(p);
     let extra = Panel::new(Vertical, 10);
     p.append(&extra);
     let wait = label("Проверка…", "hint");

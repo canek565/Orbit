@@ -1,4 +1,8 @@
 use super::*;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::{
     io::{BufRead, BufReader},
     process::Stdio,
@@ -39,7 +43,7 @@ pub fn prepare(mut args: Vec<String>) -> Vec<String> {
             }
             args.extend(["--sudo".into(), "pkexec".into(), "--noconfirm".into()]);
         }
-        "flatpak" => args.insert(2, "--noninteractive".into()),
+        "flatpak" if operation != "remote-modify" => args.insert(2, "--noninteractive".into()),
         _ => (),
     }
     args
@@ -124,6 +128,38 @@ pub fn update(args: Vec<String>) {
     run_task(args, summary)
 }
 fn run_task(args: Vec<String>, summary: String) {
+    run(vec![args], summary, false, || {})
+}
+pub fn remote(cmd: Vec<String>, finish: impl Fn() + 'static) {
+    let summary = format!("Flatpak · {} · {} · {}", cmd[2], cmd[3], cmd[4]);
+    run(vec![cmd], summary, false, finish)
+}
+pub fn batch(commands: Vec<Vec<String>>, finish: impl Fn() + 'static) {
+    if !commands.is_empty() {
+        run(commands, "Обновления".into(), true, finish)
+    }
+}
+fn sequence<T>(
+    items: Vec<T>,
+    stop: &AtomicBool,
+    mut perform: impl FnMut(usize, T) -> Result<(), String>,
+) -> Result<(), String> {
+    let total = items.len();
+    for (i, item) in items.into_iter().enumerate() {
+        if stop.load(Ordering::Relaxed) {
+            return Err(format!("Очередь остановлена · {i} из {total}"));
+        }
+        perform(i + 1, item).map_err(|e| {
+            if total > 1 {
+                format!("Шаг {} из {total} · {e}", i + 1)
+            } else {
+                e
+            }
+        })?
+    }
+    Ok(())
+}
+fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn() + 'static) {
     PANEL.with(|panel| {
         if BUSY.with(|b| b.replace(true)) {
             panel.append(&label(
@@ -168,20 +204,68 @@ fn run_task(args: Vec<String>, summary: String) {
         exp.set_child(Some(&sc));
         panel.append(&exp);
 
-        let flat = args[0] == "flatpak";
+        let total = commands.len();
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancel = Button::with_label("Остановить после текущего");
+        cancel.set_visible(total > 1);
+        let flag = stop.clone();
+        cancel.connect_clicked(move |b| {
+            flag.store(true, Ordering::Relaxed);
+            b.set_sensitive(false)
+        });
+        row.append(&cancel);
+        let step = label("", "strong");
+        step.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        step.set_max_width_chars(58);
+        step.set_visible(batch);
+        panel.prepend(&step);
+        let (status, progress) = mpsc::channel();
+
         let (tx, rx) = mpsc::channel();
         let (done, result) = mpsc::channel();
         std::thread::spawn(move || {
-            let result = execute(args, tx.clone());
-            if result.is_ok() {
+            let mut changed = false;
+            let mut icons = false;
+            let result = sequence(commands, &stop, |index, args| {
+                let flat = args[0] == "flatpak";
+                let name = format!(
+                    "{} · {}",
+                    args[if flat { 0 } else { 1.min(args.len() - 1) }],
+                    args.last().unwrap()
+                );
+                if batch {
+                    let _ = status.send((format!("{index} / {total}   {name}"), None));
+                }
+                let result = execute(args, tx.clone());
+                if batch {
+                    let _ = status.send((name, Some(result.is_ok())));
+                }
+                if result.is_ok() {
+                    changed = true;
+                    icons |= flat;
+                }
+                result
+            });
+            if changed {
                 let _ = tx.send("Обновление значков и меню приложений".into());
-                launchers::after_job(flat);
+                launchers::after_job(icons)
             }
             let _ = done.send(result);
         });
         let mut pulse = true;
         glib::timeout_add_local(Duration::from_millis(120), move || {
+            let result_now = result.try_recv();
             let buffer = log.buffer();
+            for (name, success) in progress.try_iter() {
+                if let Some(ok) = success {
+                    library::record(&format!("Обновить · {name}"), ok);
+                    inventory::reset()
+                } else {
+                    step.set_text(&name);
+                    buffer.insert(&mut buffer.end_iter(), &format!("▶ {name}\n"));
+                    bar.set_fraction(0.)
+                }
+            }
             for s in rx.try_iter() {
                 let stage = s.to_lowercase();
                 if stage.contains("clamav") || stage.contains("провер") {
@@ -208,7 +292,7 @@ fn run_task(args: Vec<String>, summary: String) {
                     bar.set_fraction(f)
                 }
             }
-            match result.try_recv() {
+            match result_now {
                 Err(mpsc::TryRecvError::Empty) => {
                     if pulse {
                         bar.pulse()
@@ -216,15 +300,24 @@ fn run_task(args: Vec<String>, summary: String) {
                     return glib::ControlFlow::Continue;
                 }
                 Ok(Ok(())) => {
-                    library::record(&summary, true);
+                    if !batch {
+                        library::record(&summary, true);
+                    }
                     inventory::reset();
 
                     title.set_text("Готово");
                     bar.set_fraction(1.);
-                    last.set_text("Операция успешно завершена")
+                    if batch {
+                        step.set_text(&format!("Обновлено · {total}"));
+                        last.set_text("Очередь завершена")
+                    } else {
+                        last.set_text("Операция успешно завершена")
+                    }
                 }
                 other => {
-                    library::record(&summary, false);
+                    if !batch {
+                        library::record(&summary, false);
+                    }
                     title.set_text(&format!(
                         "Операция прервана · {}",
                         other.ok().and_then(Result::err).unwrap_or_default()
@@ -233,8 +326,10 @@ fn run_task(args: Vec<String>, summary: String) {
                     exp.set_expanded(true)
                 }
             }
+            cancel.set_visible(false);
             close.set_visible(true);
             BUSY.with(|b| b.set(false));
+            finish();
             glib::ControlFlow::Break
         });
     })
@@ -259,4 +354,32 @@ fn gui_commands() {
 
 pub fn busy() -> bool {
     BUSY.with(|b| b.get())
+}
+#[test]
+fn queue_order() {
+    let stop = AtomicBool::new(false);
+    let mut done = vec![];
+    assert!(sequence(vec![1, 2, 3], &stop, |_, n| {
+        done.push(n);
+        if n == 2 {
+            Err("error".into())
+        } else {
+            Ok(())
+        }
+    })
+    .is_err());
+    assert_eq!(done, [1, 2]);
+    done.clear();
+    assert!(sequence(vec![1, 2, 3], &stop, |_, n| {
+        done.push(n);
+        stop.store(true, Ordering::Relaxed);
+        Ok(())
+    })
+    .is_err());
+    assert_eq!(done, [1]);
+    assert!(sequence(vec![1, 2], &AtomicBool::new(false), |i, n| {
+        assert_eq!(i, n);
+        Ok(())
+    })
+    .is_ok())
 }

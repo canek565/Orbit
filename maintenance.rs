@@ -1,0 +1,370 @@
+use super::*;
+use std::{collections::BTreeSet, path::Path, rc::Rc};
+fn read(cmd: &str, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("timeout")
+        .args(["40", cmd])
+        .args(args)
+        .env("LC_ALL", "C")
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(format!(
+            "{cmd} · {} {}",
+            out.status,
+            err.lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(180)
+                .collect::<String>()
+        ))
+    }
+}
+fn note(p: &Panel, s: &str) {
+    let l = label(s, "hint");
+    l.set_wrap(true);
+    l.set_max_width_chars(80);
+    p.append(&l)
+}
+fn section(p: &Panel, title: &str) -> Panel {
+    let group = Panel::new(Vertical, 10);
+    group.add_css_class("card");
+    p.append(&group);
+    let bar = Panel::new(Horizontal, 8);
+    let l = label(title, "section");
+    l.set_hexpand(true);
+    bar.append(&l);
+    group.append(&bar);
+    let items = Panel::new(Vertical, 8);
+    group.append(&items);
+    let page = if title == "Репозитории" {
+        "Система"
+    } else {
+        "Обновления"
+    };
+    bar.append(&button("Проверить снова", move || {
+        home::go(page)
+    }));
+    items
+}
+fn scopes() -> [(&'static str, &'static str); 2] {
+    [("--user", "Пользователь"), ("--system", "Система")]
+}
+fn modify(scope: &str, id: &str, enable: bool) -> Option<Vec<String>> {
+    if !valid(id) || !matches!(scope, "--user" | "--system") {
+        return None;
+    }
+    Some(
+        [
+            "flatpak",
+            "remote-modify",
+            scope,
+            if enable { "--enable" } else { "--disable" },
+            id,
+        ]
+        .map(String::from)
+        .to_vec(),
+    )
+}
+pub fn sources(p: &Panel) {
+    if Path::new("/.flatpak-info").exists() {
+        return;
+    }
+    let items = section(p, "Репозитории");
+    if exists("pacman-conf") {
+        let e = gtk::Expander::new(Some("Arch · pacman"));
+        let names = read("pacman-conf", &["--repo-list"]).unwrap_or_else(|e| e);
+        let l = label(names.trim(), "hint");
+        l.set_selectable(true);
+        e.set_child(Some(&l));
+        items.append(&e)
+    }
+    if !exists("flatpak") {
+        flatpak_setup::offer(&items);
+        return;
+    }
+    note(&items,"Отключение источника приостанавливает получение обновлений из него. Установленные программы останутся на месте.");
+    let wait = label("Проверка…", "hint");
+    items.append(&wait);
+    task(
+        || {
+            scopes().map(|(scope, title)| {
+                let names = read(
+                    "flatpak",
+                    &["remotes", scope, "--show-disabled", "--columns=name"],
+                );
+                let active = read("flatpak", &["remotes", scope, "--columns=name"]);
+                (scope, title, names.and_then(|n| active.map(|a| (n, a))))
+            })
+        },
+        move |data| {
+            items.remove(&wait);
+            let mut hub = false;
+            for (scope, title, result) in data {
+                let (all, active) = match result {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        note(&items, &e);
+                        continue;
+                    }
+                };
+                if all.is_empty() {
+                    continue;
+                }
+                items.append(&label(&format!("Flatpak · {}", tr(title)), "strong"));
+                for name in all.lines() {
+                    let enabled = active.lines().any(|s| s == name);
+                    hub |= name == "flathub";
+                    let Some(cmd) = modify(scope, name, !enabled) else {
+                        continue;
+                    };
+                    let row = Panel::new(Horizontal, 8);
+                    let l = label(name, "normal");
+                    l.set_hexpand(true);
+                    l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                    row.append(&l);
+                    row.append(&label(
+                        if enabled {
+                            "Включён"
+                        } else {
+                            "Отключён"
+                        },
+                        "hint",
+                    ));
+                    let b = Button::with_label(if enabled {
+                        "Отключить…"
+                    } else {
+                        "Включить…"
+                    });
+                    b.set_tooltip_text(Some(&cmd.join(" ")));
+                    let cancel = Button::with_label("Отмена");
+                    cancel.set_visible(false);
+                    let weak = b.downgrade();
+                    cancel.connect_clicked(move |c| {
+                        c.set_visible(false);
+                        if let Some(b) = weak.upgrade() {
+                            b.set_label(if enabled {
+                                "Отключить…"
+                            } else {
+                                "Включить…"
+                            })
+                        }
+                    });
+                    row.append(&cancel);
+                    row.append(&b);
+                    b.connect_clicked(move |b| {
+                        if !cancel.is_visible() {
+                            cancel.set_visible(true);
+                            b.set_label("Подтвердить");
+                            return;
+                        }
+                        if jobs::busy() {
+                            b.set_label("Повторить позже");
+                            return;
+                        }
+                        cancel.set_visible(false);
+                        b.set_sensitive(false);
+                        b.set_label("Применение…");
+                        let weak = b.downgrade();
+                        jobs::remote(cmd.clone(), move || {
+                            if weak.upgrade().is_some_and(|b| b.root().is_some()) {
+                                home::go("Система")
+                            }
+                        })
+                    });
+                    items.append(&row)
+                }
+            }
+            if !hub {
+                flatpak_setup::offer(&items);
+            }
+        },
+    )
+}
+#[derive(Debug, PartialEq)]
+struct Update {
+    title: String,
+    cmd: Vec<String>,
+}
+fn parse(scope: &str, txt: &str) -> Vec<Update> {
+    let mut seen = BTreeSet::new();
+    let mut entries = vec![];
+    for line in txt.lines() {
+        let (id, version) = if scope == "snap" {
+            let mut parts = line.split_whitespace();
+            let Some(name) = parts.next() else { continue };
+            let Some(version) = parts.next() else {
+                continue;
+            };
+            if !parts.next().is_some_and(|rev| rev.parse::<u64>().is_ok()) || !valid(name) {
+                continue;
+            }
+            (name, version)
+        } else {
+            let (id, v) = line.split_once('\t').unwrap_or((line, ""));
+            let id = id.strip_prefix("app/").unwrap_or(id);
+            if !matches!(scope, "--user" | "--system")
+                || id.split('/').count() != 3
+                || !id.split('/').all(valid)
+            {
+                continue;
+            }
+            (id, v)
+        };
+        if !seen.insert(id) {
+            continue;
+        }
+        let cmd = if scope == "snap" {
+            vec!["sudo", "snap", "refresh", id]
+        } else {
+            vec!["flatpak", "update", scope, "--app", id]
+        };
+        entries.push(Update {
+            title: format!("{}   {}", id, version),
+            cmd: cmd.into_iter().map(String::from).collect(),
+        });
+    }
+    entries
+}
+fn scan() -> Vec<(String, Result<Vec<Update>, String>)> {
+    let mut results = vec![];
+    if exists("flatpak") {
+        for (scope, title) in scopes() {
+            results.push((
+                format!("Flatpak · {title}"),
+                read(
+                    "flatpak",
+                    &[
+                        "remote-ls",
+                        scope,
+                        "--updates",
+                        "--app",
+                        "--columns=ref,version",
+                    ],
+                )
+                .map(|s| parse(scope, &s)),
+            ))
+        }
+    }
+    if exists("snap") && exists("pkexec") {
+        results.push((
+            "Snap".into(),
+            read("snap", &["refresh", "--list"]).map(|s| parse("snap", &s)),
+        ))
+    }
+    results
+}
+pub fn updates(p: &Panel) {
+    if Path::new("/.flatpak-info").exists() || (!exists("flatpak") && !exists("snap")) {
+        return;
+    }
+    let items = section(p, "Очередь обновлений");
+    let wait = label("Проверка…", "hint");
+    items.append(&wait);
+    task(scan, move |results| {
+        items.remove(&wait);
+        let mut choices = vec![];
+        for (name, result) in results {
+            match result {
+                Err(e) => note(&items, &format!("{name} · {e}")),
+                Ok(list) if list.is_empty() => note(&items, &format!("{name} · Нет обновлений")),
+                Ok(list) => {
+                    items.append(&label(&format!("{name} · {}", list.len()), "strong"));
+                    for u in list {
+                        let check = gtk::CheckButton::with_label(&u.title);
+                        check.set_tooltip_text(Some(&u.cmd.join(" ")));
+                        items.append(&check);
+                        choices.push((check, u.cmd));
+                    }
+                }
+            }
+        }
+        if choices.is_empty() {
+            return;
+        }
+        let choices = Rc::new(choices);
+        let bar = Panel::new(Horizontal, 8);
+        let all = choices.clone();
+        bar.append(&button("Выбрать все", move || {
+            for (b, _) in all.iter() {
+                b.set_active(true)
+            }
+        }));
+        let none = choices.clone();
+        bar.append(&button("Сбросить", move || {
+            for (b, _) in none.iter() {
+                b.set_active(false)
+            }
+        }));
+        let run = Button::with_label("Обновить выбранные");
+        run.add_css_class("primary");
+        run.set_sensitive(false);
+        for (b, _) in choices.iter() {
+            let weak = Rc::downgrade(&choices);
+            let action = run.downgrade();
+            b.connect_toggled(move |_| {
+                if let (Some(choices), Some(action)) = (weak.upgrade(), action.upgrade()) {
+                    let n = choices.iter().filter(|(b, _)| b.is_active()).count();
+                    action.set_sensitive(n > 0);
+                    action.set_label(&format!("Обновить выбранные · {n}"))
+                }
+            });
+        }
+        run.connect_clicked(move |b| {
+            if jobs::busy() {
+                b.set_label("Очередь занята · повторить");
+                return;
+            }
+            let commands = choices
+                .iter()
+                .filter(|(c, _)| c.is_active())
+                .map(|(_, cmd)| cmd.clone())
+                .collect();
+            let weak = b.downgrade();
+            jobs::batch(commands, move || {
+                if weak.upgrade().is_some_and(|b| b.root().is_some()) {
+                    home::go("Обновления")
+                }
+            });
+            for (c, _) in choices.iter() {
+                c.set_active(false)
+            }
+        });
+        bar.append(&run);
+        items.append(&bar);
+        note(&items,"Установка по очереди. При ошибке очередь остановится. После завершения список обновится автоматически.");
+    })
+}
+#[test]
+fn updates_by_scope() {
+    let rows="app/org.demo.App/x86_64/stable\t1.7\norg.demo.App/x86_64/stable\t1.7\n--bad/x/y\nfoo/bar/../bat";
+    let parsed = parse("--system", rows);
+    assert_eq!(parsed.len(), 1);
+    assert_eq!(
+        parsed[0].cmd,
+        [
+            "flatpak",
+            "update",
+            "--system",
+            "--app",
+            "org.demo.App/x86_64/stable"
+        ]
+    );
+    assert_eq!(
+        parse(
+            "snap",
+            "Name Version Rev Tracking\nfoo 1.2 283 latest/stable\nAll snaps up to date."
+        )[0]
+        .cmd,
+        ["sudo", "snap", "refresh", "foo"]
+    );
+    assert!(modify("--user", "--help", true).is_none());
+    assert!(modify("--bad", "foo", true).is_none());
+    assert_eq!(
+        jobs::prepare(modify("--user", "flathub", false).unwrap()),
+        ["flatpak", "remote-modify", "--user", "--disable", "flathub"]
+    );
+}

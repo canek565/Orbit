@@ -14,6 +14,7 @@ mod inventory;
 mod jobs;
 mod launchers;
 mod library;
+mod maintenance;
 mod profiles;
 mod projects;
 mod radar;
@@ -1034,6 +1035,7 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
     }
     if page == "Обновления" {
         body.append(&label("Обновления", "title"));
+        maintenance::updates(body);
         github::controls(body);
         feeds::controls(body);
         radar::section(body);
