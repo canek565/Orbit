@@ -172,7 +172,12 @@ fn run_task(args: Vec<String>, summary: String) {
         let (tx, rx) = mpsc::channel();
         let (done, result) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = done.send(execute(args, tx));
+            let result = execute(args, tx.clone());
+            if result.is_ok() {
+                let _ = tx.send("Обновление значков и меню приложений".into());
+                launchers::after_job(flat);
+            }
+            let _ = done.send(result);
         });
         let mut pulse = true;
         glib::timeout_add_local(Duration::from_millis(120), move || {
@@ -213,7 +218,6 @@ fn run_task(args: Vec<String>, summary: String) {
                 Ok(Ok(())) => {
                     library::record(&summary, true);
                     inventory::reset();
-                    launchers::after_job(flat);
 
                     title.set_text("Готово");
                     bar.set_fraction(1.);

@@ -29,102 +29,136 @@ fn put(path: &Path, entry: &str) -> io::Result<bool> {
     Ok(true)
 }
 fn themed_icon(id: &str, source: &Path) -> io::Result<(String, bool)> {
-    let png = roots()
-        .into_iter()
-        .map(|p| p.join(format!("icons/128x128/{id}.png")))
-        .find(|p| p.is_file());
-    let bytes = if let Some(file) = png {
-        fs::read(file)?
-    } else {
-        let pb = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(source, 128, 128, true)
-            .map_err(io::Error::other)?;
-        pb.save_to_bufferv("png", &[]).map_err(io::Error::other)?
-    };
-    let name = format!("orbit-flatpak-{id}");
+    let pb = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(source, 128, 128, true)
+        .map_err(io::Error::other)?;
+    let bytes = pb.save_to_bufferv("png", &[]).map_err(io::Error::other)?;
+    store_icon(format!("orbit-flatpak-{id}"), &bytes)
+}
+fn store_icon(name: String, bytes: &[u8]) -> io::Result<(String, bool)> {
     let file = glib::user_data_dir().join(format!("icons/hicolor/128x128/apps/{name}.png"));
-    if fs::read(&file).ok().as_ref() == Some(&bytes) {
+    if fs::read(&file).ok().as_deref() == Some(bytes) {
         return Ok((name, false));
     }
     fs::create_dir_all(file.parent().unwrap())?;
-    glib::file_set_contents(file, &bytes).map_err(io::Error::other)?;
+    glib::file_set_contents(file, bytes).map_err(io::Error::other)?;
     Ok((name, true))
 }
 fn flatpaks() -> io::Result<usize> {
-    let export = glib::user_data_dir().join("flatpak/exports/share");
+    let exports = [
+        glib::user_data_dir().join("flatpak/exports/share"),
+        PathBuf::from("/var/lib/flatpak/exports/share"),
+    ];
+    let mut seen = std::collections::HashSet::new();
     let mut count = 0;
-    for item in fs::read_dir(export.join("applications"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let file = item.path();
-        if file.extension().and_then(|s| s.to_str()) != Some("desktop") {
-            continue;
-        }
-        let Ok(source) = fs::read_to_string(&file) else {
-            continue;
-        };
-        let Some(id) = field(&source, "X-Flatpak").filter(|id| valid(id)) else {
-            continue;
-        };
-        if file.file_stem().and_then(|s| s.to_str()) != Some(id)
-            || ["Hidden", "NoDisplay"]
-                .iter()
-                .any(|k| field(&source, k) == Some("true"))
-        {
-            continue;
-        }
-        let Some(icon) = field(&source, "Icon").filter(|i| valid(i)) else {
-            continue;
-        };
-        let Some(image) = ["scalable", "256x256", "128x128", "64x64", "48x48"]
+    for export in &exports {
+        for item in fs::read_dir(export.join("applications"))
             .into_iter()
-            .map(|s| {
-                export.join(format!(
-                    "icons/hicolor/{s}/apps/{icon}.{}",
-                    if s == "scalable" { "svg" } else { "png" }
-                ))
-            })
-            .find(|p| p.is_file())
-        else {
-            continue;
-        };
-        let dest = apps().join(item.file_name());
-        if dest.is_symlink()
-            || dest.exists()
-                && !fs::read_to_string(&dest).is_ok_and(|s| s.lines().any(|l| l == MARK))
+            .flatten()
+            .flatten()
         {
-            continue;
-        }
-        let (named, changed) =
-            themed_icon(id, &image).unwrap_or_else(|_| (image.display().to_string(), false));
-        let mut entry = String::new();
-        let mut inside = false;
-        for line in source.lines() {
-            if line.starts_with('[') {
-                inside = line == "[Desktop Entry]"
-            }
-            if inside && line.starts_with("Icon=") {
-                entry.push_str(&format!("Icon={named}\n"));
+            let file = item.path();
+            if file.extension().and_then(|s| s.to_str()) != Some("desktop") {
                 continue;
             }
-            entry.push_str(line);
-            entry.push('\n');
-            if line == "[Desktop Entry]" {
-                entry.push_str(MARK);
-                entry.push('\n');
-                entry.push_str("X-Orbit-Flatpak=true\n")
+            let Ok(source) = fs::read_to_string(&file) else {
+                continue;
+            };
+            let Some(id) = field(&source, "X-Flatpak").filter(|id| valid(id)) else {
+                continue;
+            };
+            if file.file_stem().and_then(|s| s.to_str()) != Some(id)
+                || ["Hidden", "NoDisplay"]
+                    .iter()
+                    .any(|k| field(&source, k) == Some("true"))
+            {
+                continue;
             }
-        }
-        if put(&dest, &entry)? || changed {
-            count += 1
+            if !seen.insert(id.to_owned()) {
+                continue;
+            }
+            let icon = field(&source, "Icon").filter(|i| valid(i)).unwrap_or(id);
+            let mut candidates = [icon, id]
+                .into_iter()
+                .flat_map(|base| {
+                    [
+                        "128x128", "256x256", "512x512", "scalable", "96x96", "64x64", "48x48",
+                        "32x32", "24x24", "16x16",
+                    ]
+                    .into_iter()
+                    .map(move |size| {
+                        let ext = if size == "scalable" { "svg" } else { "png" };
+                        export.join(format!("icons/hicolor/{size}/apps/{base}.{ext}"))
+                    })
+                })
+                .chain(roots().into_iter().flat_map(|root| {
+                    [128, 64].map(|n| root.join(format!("icons/{n}x{n}/{id}.png")))
+                }));
+            let dest = apps().join(item.file_name());
+            if dest.is_symlink()
+                || dest.exists()
+                    && !fs::read_to_string(&dest).is_ok_and(|s| s.lines().any(|l| l == MARK))
+            {
+                // Keep existing desktop entries, including symlinks to Flatpak exports.
+                if icon == id
+                    && id.contains('.')
+                    && fs::read_to_string(&dest).is_ok_and(|s| {
+                        field(&s, "Icon") == Some(icon) && field(&s, "X-Flatpak") == Some(id)
+                    })
+                {
+                    let original =
+                        glib::user_data_dir().join(format!("icons/hicolor/128x128/apps/{id}.png"));
+                    if !original.exists() && !original.is_symlink() {
+                        if let Some(pb) = candidates.find_map(|f| {
+                            gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(f, 128, 128, true).ok()
+                        }) {
+                            if let Ok(bytes) = pb.save_to_bufferv("png", &[]) {
+                                fs::create_dir_all(original.parent().unwrap())?;
+                                if let Ok(mut out) = fs::File::create_new(original) {
+                                    out.write_all(&bytes)?;
+                                    count += 1
+                                }
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            let Some((named, changed)) = candidates
+                .filter(|f| f.is_file())
+                .find_map(|f| themed_icon(id, &f).ok())
+            else {
+                continue;
+            };
+            let mut entry = String::new();
+            let mut inside = false;
+            for line in source.lines() {
+                if line.starts_with('[') {
+                    inside = line == "[Desktop Entry]"
+                }
+                if inside && line.starts_with("Icon=") {
+                    continue;
+                }
+                entry.push_str(line);
+                entry.push('\n');
+                if line == "[Desktop Entry]" {
+                    entry.push_str(&format!("Icon={named}\n"));
+                    entry.push_str(MARK);
+                    entry.push('\n');
+                    entry.push_str("X-Orbit-Flatpak=true\n")
+                }
+            }
+            if put(&dest, &entry)? || changed {
+                count += 1
+            }
         }
     }
     for f in fs::read_dir(apps()).into_iter().flatten().flatten() {
         let file = f.path();
         if file.is_symlink()
             || !file.is_file()
-            || export.join("applications").join(f.file_name()).exists()
+            || exports
+                .iter()
+                .any(|export| export.join("applications").join(f.file_name()).exists())
         {
             continue;
         }
@@ -157,7 +191,7 @@ fn read_asset(path: &Path, member: &str, max: u64) -> Option<Vec<u8>> {
 }
 fn listing(path: &Path) -> Vec<String> {
     let Ok(out) = Command::new("timeout")
-        .args(["10", "7z", "l", "-ba", "--"])
+        .args(["10", "7z", "l", "-ba", "-slt", "--"])
         .arg(path)
         .output()
     else {
@@ -165,8 +199,12 @@ fn listing(path: &Path) -> Vec<String> {
     };
     String::from_utf8_lossy(&out.stdout)
         .lines()
-        .filter_map(|s| s.split_whitespace().last())
-        .filter(|s| s.starts_with("usr/share/") && !s.contains("..") && s.split('/').all(valid))
+        .filter_map(|s| s.strip_prefix("Path = "))
+        .filter(|s| {
+            (s.starts_with("usr/share/") || !s.contains('/'))
+                && !s.contains("..")
+                && s.split('/').all(|v| valid(&v.replace(" ", "_")))
+        })
         .map(String::from)
         .collect()
 }
@@ -180,7 +218,7 @@ fn key(path: &Path) -> String {
         .unwrap()
     )
 }
-fn exec(path: &Path) -> Option<String> {
+pub(super) fn exec(path: &Path) -> Option<String> {
     let s = path.to_str()?;
     if !path.is_absolute() || s.contains(char::is_control) {
         return None;
@@ -224,30 +262,60 @@ pub fn appimage(path: &Path) -> io::Result<bool> {
     let files = listing(path);
     let metadata = files
         .iter()
-        .find(|s| s.starts_with("usr/share/applications/") && s.ends_with(".desktop"))
-        .and_then(|s| read_asset(path, s, 65536))
-        .and_then(|b| String::from_utf8(b).ok())
+        .filter(|s| {
+            (s.starts_with("usr/share/applications/") || !s.contains('/'))
+                && s.ends_with(".desktop")
+        })
+        .filter_map(|s| read_asset(path, s, 65536))
+        .filter_map(|b| String::from_utf8(b).ok())
+        .find(|s| s.lines().any(|l| l == "[Desktop Entry]"))
         .unwrap_or_default();
     let name = field(&metadata, "Name")
         .unwrap_or_else(|| path.file_stem().unwrap().to_str().unwrap_or("AppImage"))
         .replace('\\', "\\\\");
     let mut icon = String::from("application-x-executable");
+    let mut changed = false;
     if let Some(base) = field(&metadata, "Icon").filter(|s| valid(s)) {
-        for size in [256, 128, 512, 64, 48] {
-            let member = format!("usr/share/icons/hicolor/{size}x{size}/apps/{base}.png");
+        let base = base
+            .strip_suffix(".png")
+            .or_else(|| base.strip_suffix(".svg"))
+            .unwrap_or(base);
+        let candidates = [128, 256, 512, 96, 64, 48, 32]
+            .map(|size| format!("usr/share/icons/hicolor/{size}x{size}/apps/{base}.png"));
+        for member in candidates.into_iter().chain([
+            format!("{base}.png"),
+            format!("usr/share/pixmaps/{base}.png"),
+            format!("usr/share/icons/hicolor/scalable/apps/{base}.svg"),
+            format!("{base}.svg"),
+        ]) {
             if !files.contains(&member) {
                 continue;
             }
-            if let Some(bytes) =
-                read_asset(path, &member, 4194304).filter(|s| s.starts_with(b"\x89PNG\r\n\x1a\n"))
-            {
-                let pic = glib::user_data_dir().join(format!("orbit-store/icons/{id}.png"));
-                fs::create_dir_all(pic.parent().unwrap())?;
-                glib::file_set_contents(&pic, &bytes).map_err(io::Error::other)?;
-                icon = pic.display().to_string();
+            let Some(bytes) = read_asset(path, &member, 4194304) else {
+                continue;
+            };
+            let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(bytes));
+            if let Ok(pb) = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
+                &stream,
+                128,
+                128,
+                true,
+                gio::Cancellable::NONE,
+            ) {
+                (icon, changed) = store_icon(
+                    id.clone(),
+                    &pb.save_to_bufferv("png", &[]).map_err(io::Error::other)?,
+                )?;
                 break;
             }
         }
+    }
+    if !changed
+        && icon == "application-x-executable"
+        && fs::read_to_string(&launcher)
+            .is_ok_and(|s| field(&s, "Icon").is_some_and(|v| v != "application-x-executable"))
+    {
+        return Ok(false);
     }
     let category = field(&metadata, "Categories")
         .and_then(|s| {
@@ -270,7 +338,7 @@ pub fn appimage(path: &Path) -> io::Result<bool> {
     if let Some(wm) = field(&metadata, "StartupWMClass").filter(|s| valid(s)) {
         entry.push_str(&format!("StartupWMClass={wm}\n"))
     }
-    put(&launcher, &entry)
+    Ok(put(&launcher, &entry)? || changed)
 }
 pub fn remove(path: &Path) {
     let id = key(path);
@@ -278,6 +346,9 @@ pub fn remove(path: &Path) {
     if fs::read_to_string(&file).is_ok_and(|s| s.lines().any(|l| l == MARK)) {
         let _ = fs::remove_file(file);
         let _ = fs::remove_file(glib::user_data_dir().join(format!("orbit-store/icons/{id}.png")));
+        let _ = fs::remove_file(
+            glib::user_data_dir().join(format!("icons/hicolor/128x128/apps/{id}.png")),
+        );
         task(refresh, |_| {})
     }
 }
@@ -340,16 +411,28 @@ pub fn repair(p: &Panel) {
     });
     p.append(&b)
 }
+pub fn startup() {
+    if !Path::new("/.flatpak-info").exists() {
+        task(
+            || {
+                if flatpaks().is_ok_and(|n| n > 0) {
+                    refresh()
+                }
+            },
+            |_| {},
+        )
+    }
+}
 pub fn after_job(flat: bool) {
-    task(
-        move || {
-            if flat {
-                let _ = flatpaks();
-            }
-            refresh()
-        },
-        |_| {},
-    )
+    if Path::new("/.flatpak-info").exists() {
+        return;
+    }
+    if flat {
+        if let Err(e) = flatpaks() {
+            eprintln!("Flatpak · {e}")
+        }
+    }
+    refresh()
 }
 #[test]
 fn safe_exec() {

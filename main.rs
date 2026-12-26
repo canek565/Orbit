@@ -23,6 +23,7 @@ mod repos;
 mod rollback;
 mod safety;
 mod snaps;
+mod system;
 mod transfers;
 mod wine;
 use gtk::{gdk, gio, glib, prelude::*, Box as Panel, Button, Label, Orientation::*};
@@ -869,6 +870,10 @@ fn render(body: &Panel, page: &'static str, q: &str, css: &gtk::CssProvider) {
     while let Some(c) = body.first_child() {
         body.remove(&c)
     }
+    if page == "Система" {
+        system::page(body);
+        return;
+    }
     if page == "Игры" {
         games::page(body, q);
         return;
@@ -1195,6 +1200,7 @@ fn ui(app: &gtk::Application) {
         ("История", "history"),
         ("Установлено", "emblem-ok"),
         ("Обновления", "view-refresh"),
+        ("Система", "computer"),
         ("Flatpak", "folder"),
         ("AUR", "utilities-terminal"),
         ("GitHub", "folder-remote"),
@@ -1257,7 +1263,7 @@ fn ui(app: &gtk::Application) {
             p.set(name);
             let s = s.upgrade().unwrap();
             s.set_text("");
-            s.set_visible(!matches!(name, "Настройки" | "Обновления"));
+            s.set_visible(!matches!(name, "Настройки" | "Обновления" | "Система"));
             scroll.upgrade().unwrap().vadjustment().set_value(0.);
             render(&content.upgrade().unwrap(), name, "", &c)
         });
@@ -1307,6 +1313,7 @@ fn ui(app: &gtk::Application) {
     transfers::mount(&outer);
     win.set_child(Some(&outer));
     background::init();
+    launchers::startup();
     win.connect_close_request(|w| {
         if background::hide() {
             w.hide();
@@ -1430,6 +1437,7 @@ fn nav_icon(name: &str) -> gtk::Image {
 "Избранное"=>"M12 21L3 12C-3 4 7 0 12 7C17 0 27 4 21 12Z",
 "История"=>"M3 12A9 9 0 1 0 6 5L3 8 M3 3V8H8 M12 7V12L16 15",
 "Главная"=>"M3 10L12 3 21 10V21H15V14H9V21H3Z",
+"Система"=>"M3 4H21V16H3Z M12 16V20 M7 20H17",
 "Игры"=>"M7 5H17Q20 5 21 11L22 17Q21 21 18 18L15 15H9L6 18Q3 21 2 17L3 11Q4 5 7 5Z M5 10H11 M8 7V13 M16 11H17 M18 8H19",
 "Обзор"=>"M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z",
 "Установлено"=>"M21 12A9 9 0 1 1 12 3Q15 3 17 4 M8 11L12 15 21 5",
