@@ -4,6 +4,7 @@ mod background;
 mod collection;
 mod deb;
 mod desktop;
+mod developer;
 mod discover;
 mod downloads;
 mod feeds;
@@ -231,6 +232,7 @@ impl App {
     }
     fn icon(self) -> gtk::Widget {
         let data: &'static [u8] = match self.name {
+            _ if self.repo.eq_ignore_ascii_case("canek565/Orbit") => include_bytes!("orbit.svg"),
             _ if self.repo.eq_ignore_ascii_case("canek565/PulseDesk") => {
                 include_bytes!("PulseDesk.png")
             }
@@ -475,6 +477,26 @@ fn releases(panel: &Panel, repo: &'static str, update: bool) {
         },
     );
 }
+const YOUTIFY_SHOTS: [&[u8]; 6] = [
+    include_bytes!("screenshots/youtify/1.png"),
+    include_bytes!("screenshots/youtify/2.png"),
+    include_bytes!("screenshots/youtify/3.png"),
+    include_bytes!("screenshots/youtify/4.png"),
+    include_bytes!("screenshots/youtify/5.png"),
+    include_bytes!("screenshots/youtify/6.png"),
+];
+fn youtify_gallery(a: App) -> bool {
+    a.repo.eq_ignore_ascii_case("canek565/youtify-site")
+        || a.flat.eq_ignore_ascii_case("io.github.canek565.Youtify")
+}
+#[test]
+fn youtify_gallery_assets() {
+    assert!(youtify_gallery(catalog()[0]));
+    for (i, data) in YOUTIFY_SHOTS.iter().enumerate() {
+        assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(!YOUTIFY_SHOTS[..i].contains(data));
+    }
+}
 fn gallery(p: &Panel, a: App, description: Label) {
     let row = Panel::new(Horizontal, 12);
     let sc = gtk::ScrolledWindow::builder()
@@ -490,6 +512,9 @@ fn gallery(p: &Panel, a: App, description: Label) {
         move || {
             let mut urls = vec![];
             let mut details = String::new();
+            if youtify_gallery(a) {
+                return (urls, details);
+            }
             if a.repo == "canek565/DriverRadar" {
                 urls.push("embedded:driver-radar".into());
             }
@@ -540,10 +565,50 @@ fn gallery(p: &Panel, a: App, description: Label) {
             let Some(row) = weak.upgrade() else { return };
             msg.set_text(tr("У проекта нет доступных скриншотов"));
             let photos = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-            for u in urls {
+            let append_photo = || {
                 let w = row.downgrade();
                 let photos = photos.clone();
                 let m = msg.clone();
+                move |data: Option<Vec<u8>>| {
+                    if let (Some(row), Some(bytes)) = (w.upgrade(), data) {
+                        let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(
+                            bytes.clone(),
+                        ));
+                        if let Ok(pb) = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
+                            &stream,
+                            440,
+                            240,
+                            true,
+                            None::<&gio::Cancellable>,
+                        ) {
+                            m.set_visible(false);
+                            let pic = gtk::Picture::for_pixbuf(&pb);
+                            pic.set_can_shrink(false);
+                            pic.set_size_request(pb.width(), pb.height());
+                            let index = photos.borrow().len();
+                            photos.borrow_mut().push(bytes);
+                            let parent = row.downgrade();
+                            let b = button("", move || {
+                                if let Some(w) = parent
+                                    .upgrade()
+                                    .and_then(|r| r.ancestor(gtk::Stack::static_type()))
+                                    .and_then(|r| r.downcast::<gtk::Stack>().ok())
+                                {
+                                    viewer(&w, index, photos.clone())
+                                }
+                            });
+                            b.set_child(Some(&pic));
+                            row.append(&b)
+                        }
+                    }
+                }
+            };
+            if youtify_gallery(a) {
+                for image in YOUTIFY_SHOTS {
+                    append_photo()(Some(image.to_vec()));
+                }
+            }
+            for u in urls {
                 task(
                     move || {
                         if u == "embedded:driver-radar" {
@@ -552,39 +617,7 @@ fn gallery(p: &Panel, a: App, description: Label) {
                             get(&u)
                         }
                     },
-                    move |data| {
-                        if let (Some(row), Some(bytes)) = (w.upgrade(), data) {
-                            let stream = gio::MemoryInputStream::from_bytes(
-                                &glib::Bytes::from_owned(bytes.clone()),
-                            );
-                            if let Ok(pb) = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
-                                &stream,
-                                440,
-                                240,
-                                true,
-                                None::<&gio::Cancellable>,
-                            ) {
-                                m.set_visible(false);
-                                let pic = gtk::Picture::for_pixbuf(&pb);
-                                pic.set_can_shrink(false);
-                                pic.set_size_request(pb.width(), pb.height());
-                                let index = photos.borrow().len();
-                                photos.borrow_mut().push(bytes);
-                                let parent = row.downgrade();
-                                let b = button("", move || {
-                                    if let Some(w) = parent
-                                        .upgrade()
-                                        .and_then(|r| r.ancestor(gtk::Stack::static_type()))
-                                        .and_then(|r| r.downcast::<gtk::Stack>().ok())
-                                    {
-                                        viewer(&w, index, photos.clone())
-                                    }
-                                });
-                                b.set_child(Some(&pic));
-                                row.append(&b)
-                            }
-                        }
-                    },
+                    append_photo(),
                 )
             }
         },
@@ -704,7 +737,7 @@ _=>a.desc}
     });
     description.set_selectable(true);
     text.append(&description);
-    if !a.flat.is_empty() || matches!(a.name, "izupro" | "DriverRadar") {
+    if youtify_gallery(a) || !a.flat.is_empty() || matches!(a.name, "izupro" | "DriverRadar") {
         let pics = Panel::new(Vertical, 0);
         pics.set_hexpand(true);
         pics.set_width_request(330);

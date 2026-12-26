@@ -22,6 +22,20 @@ fn cached(root: &Path) -> Vec<PathBuf> {
     ]
     .map(|s| root.join(s))
     .into_iter()
+    .chain(
+        fs::read_dir(root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.strip_prefix("developer-"))
+                    .and_then(|s| s.strip_suffix(".json"))
+                    .is_some_and(following::login)
+            }),
+    )
     .filter(|p| !p.is_symlink() && p.is_file())
     .collect()
 }

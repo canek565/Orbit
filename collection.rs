@@ -62,6 +62,7 @@ pub fn page(p: &Panel, q: &str) {
     header.append(&title);
     header.append(&button("Настройки", || home::go("Настройки")));
     p.append(&header);
+    developer::section(p);
     let form = Panel::new(Horizontal, 10);
     let input = gtk::Entry::new();
     input.set_hexpand(true);
@@ -149,13 +150,90 @@ pub fn page(p: &Panel, q: &str) {
             p.append(&row)
         }
     }
-    resolved.sort_by_cached_key(|a| a.name.to_lowercase());
-    let grid = grid();
-    for app in resolved {
-        grid.insert(&card(app), -1)
+    let filters = Panel::new(Horizontal, 8);
+    let sources = gtk::DropDown::from_strings(&[
+        tr("Все источники"),
+        "GitHub",
+        "Flatpak",
+        "Arch",
+        "AUR",
+        "AppImage",
+    ]);
+    let status = gtk::DropDown::from_strings(&[tr("Все"), tr("Установлено"), tr("Не установлено")]);
+    let order = gtk::DropDown::from_strings(&[tr("По алфавиту"), "Z → A", tr("Сначала новые")]);
+    let count = label("", "hint");
+    count.set_hexpand(true);
+    count.set_xalign(1.);
+    let options = [sources, status, order];
+    for (idx, menu) in options.iter().enumerate() {
+        menu.set_selected(FILTERS.with(|f| f.get()[idx]));
+        filters.append(menu)
     }
-    p.append(&grid)
+    filters.append(&count);
+    p.append(&filters);
+    let area = Panel::new(Vertical, 8);
+    p.append(&area);
+    let saved = library::read(FILE);
+    let mut saved_order = std::collections::HashMap::new();
+    for (i, k) in saved.iter().enumerate() {
+        saved_order.insert(normalized(k), i);
+    }
+    let draw = std::rc::Rc::new(move || {
+        let [source, state, sort] = FILTERS.with(|f| f.get());
+        let name = ["", "GitHub", "Flatpak", "Arch", "AUR", "AppImage"][source as usize];
+        let mut rows: Vec<_> = resolved
+            .iter()
+            .copied()
+            .filter(|a| {
+                (source == 0 || a.sources().contains(&name))
+                    && (state == 0 || a.installed() == (state == 1))
+            })
+            .collect();
+        rows.sort_by_cached_key(|a| a.name.to_lowercase());
+        if sort == 1 {
+            rows.reverse()
+        } else if sort == 2 {
+            rows.sort_by_key(|a| {
+                std::cmp::Reverse(
+                    saved_order
+                        .get(&normalized(&library::key(*a)))
+                        .copied()
+                        .unwrap_or_default(),
+                )
+            })
+        }
+        while let Some(c) = area.first_child() {
+            area.remove(&c)
+        }
+        count.set_text(&format!("{} / {}", rows.len(), resolved.len()));
+        if rows.is_empty() {
+            area.append(&label("В каталоге нет совпадений", "hint"));
+            return;
+        }
+        let g = grid();
+        for app in rows {
+            g.insert(&card(app), -1)
+        }
+        area.append(&g)
+    });
+    draw();
+    for (idx, menu) in options.iter().enumerate() {
+        let callback = draw.clone();
+        menu.connect_selected_notify(move |menu| {
+            let i = menu.selected();
+            if i >= [6, 3, 3][idx] {
+                return;
+            }
+            FILTERS.with(|f| {
+                let mut v = f.get();
+                v[idx] = i;
+                f.set(v)
+            });
+            callback()
+        });
+    }
 }
+thread_local! {static FILTERS:std::cell::Cell<[u32;3]>=const{std::cell::Cell::new([0;3])};}
 #[test]
 fn links() {
     assert_eq!(

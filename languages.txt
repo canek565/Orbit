@@ -177,3 +177,9 @@ Wine запускает программы Windows с доступом к ваш
 Убрать из каталога|Remove from catalog|Прибрати з каталогу|Aus Katalog entfernen|Retirer du catalogue|Quitar del catálogo|Remover do catálogo|Rimuovi dal catalogo|Usuń z katalogu|Katalogdan çıkar
 Добавить GitHub|Add GitHub repo|Додати GitHub|GitHub hinzufügen|Ajouter GitHub|Añadir GitHub|Adicionar GitHub|Aggiungi GitHub|Dodaj GitHub|GitHub ekle
 Начать сейчас|Start now|Почати зараз|Jetzt starten|Démarrer maintenant|Iniciar ahora|Iniciar agora|Avvia ora|Rozpocznij teraz|Şimdi başlat
+Профиль разработчика|Developer profile|Профіль розробника|Entwicklerprofil|Profil développeur|Perfil de desarrollador|Perfil do desenvolvedor|Profilo sviluppatore|Profil programisty|Geliştirici profili
+Открыть профиль|Open profile|Відкрити профіль|Profil öffnen|Ouvrir le profil|Abrir perfil|Abrir perfil|Apri profilo|Otwórz profil|Profili aç
+Все источники|All sources|Усі джерела|Alle Quellen|Toutes les sources|Todas las fuentes|Todas as fontes|Tutte le fonti|Wszystkie źródła|Tüm kaynaklar
+Сначала новые|Recently added|Спочатку нові|Zuletzt hinzugefügt|Ajouts récents|Más recientes|Mais recentes|Aggiunte recenti|Najnowsze|Son eklenenler
+Не установлено|Not installed|Не встановлено|Nicht installiert|Non installé|Sin instalar|Não instalado|Non installato|Niezainstalowane|Kurulu değil
+Обновить программы|Update apps|Оновити програми|Apps aktualisieren|Mettre à jour les applications|Actualizar aplicaciones|Atualizar aplicativos|Aggiorna applicazioni|Aktualizuj aplikacje|Uygulamaları güncelle

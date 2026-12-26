@@ -262,7 +262,7 @@ pub fn updates(p: &Panel) {
     let title = label("Обновления", "head");
     title.set_hexpand(true);
     top.append(&title);
-    let refresh = button("↻  Обновить список", || {
+    let refresh = button("↻  Проверить обновления", || {
         radar::scheduled();
         home::go("Обновления")
     });
@@ -391,17 +391,19 @@ pub fn updates(p: &Panel) {
                 b.set_active(false)
             }
         }));
-        let run = Button::with_label("Обновить выбранные");
+        let caption = |n: usize| format!("{} · {n}", tr("Обновить программы"));
+        let run = Button::with_label(&caption(choices.len()));
         run.add_css_class("primary");
-        run.set_sensitive(false);
+        run.set_tooltip_text(Some("Установить отмеченные обновления Flatpak и Snap"));
         for (b, _) in choices.iter() {
             let weak = Rc::downgrade(&choices);
+            b.set_active(true);
             let action = run.downgrade();
             b.connect_toggled(move |_| {
                 if let (Some(choices), Some(action)) = (weak.upgrade(), action.upgrade()) {
                     let n = choices.iter().filter(|(b, _)| b.is_active()).count();
                     action.set_sensitive(n > 0);
-                    action.set_label(&format!("Обновить выбранные · {n}"))
+                    action.set_label(&caption(n))
                 }
             });
         }
@@ -425,8 +427,9 @@ pub fn updates(p: &Panel) {
                 c.set_active(false)
             }
         });
-        bar.append(&run);
-        items.append(&bar);
+        run.set_hexpand(true);
+        bar.prepend(&run);
+        items.prepend(&bar);
     })
 }
 #[test]
