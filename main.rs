@@ -2,6 +2,7 @@ mod appearance;
 mod aur_setup;
 mod background;
 mod collection;
+mod community;
 mod deb;
 mod desktop;
 mod developer;
@@ -806,6 +807,7 @@ _=>a.desc}
     section.append(&text);
     p.append(&section);
     reviews::detail(&p, a);
+    community::detail(&p, a);
     if !a.sources().is_empty() {
         p.append(&label("Способы установки", "head"));
     }
