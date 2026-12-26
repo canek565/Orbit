@@ -28,7 +28,7 @@ const LABELS: [&str; 20] = [
     "Утилиты",
 ];
 thread_local! {static INDEX:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};}
-fn valid_id(n: &str) -> bool {
+pub(crate) fn valid_id(n: &str) -> bool {
     n.len() <= 40
         && n.bytes().any(|b| b.is_ascii_lowercase())
         && !n.starts_with('-')
@@ -232,11 +232,12 @@ fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
                 let b = Button::with_label(if classic {
                     "Установить Classic…"
                 } else if !steps.is_empty() {
-                    "Настроить и установить"
+                    tr("Настроить и установить")
                 } else {
                     tr("Установить")
                 });
                 b.add_css_class("primary");
+                snap_library::track(&id, &b);
                 let confirmed = std::cell::Cell::new(false);
                 let warning = label("", "hint");
                 warning.set_wrap(true);
@@ -324,6 +325,7 @@ pub fn page(p: &Panel, q: &str) {
         p.append(&l)
     }
     let q = q.trim().to_lowercase();
+    snap_library::mount(p, &q);
     let list = Panel::new(Vertical, 7);
     let status = label("", "hint");
     if !q.is_empty() {

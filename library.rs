@@ -133,6 +133,22 @@ pub fn similar(p: &Panel, a: App) {
     p.append(&g)
 }
 pub fn summary(args: &[String]) -> String {
+    if let [sudo, manager, op, id, rest @ ..] = args {
+        if sudo == "sudo" && manager == "snap" {
+            let action = match op.as_str() {
+                "refresh" => "Обновить",
+                "revert" => "Откатить",
+                "remove" => "Удалить",
+                _ => "Установить",
+            };
+            let rev = rest
+                .first()
+                .and_then(|s| s.strip_prefix("--revision="))
+                .map(|n| format!(" · r{n}"))
+                .unwrap_or_default();
+            return format!("{} · Snap · {id}{rev}", tr(action));
+        }
+    }
     let manager = match args.first().map(String::as_str) {
         Some("OrbitWine") => "Wine",
         Some("sudo") => args.get(1).map(String::as_str).unwrap_or("Orbit"),

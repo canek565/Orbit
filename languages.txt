@@ -183,3 +183,7 @@ Wine запускает программы Windows с доступом к ваш
 Сначала новые|Recently added|Спочатку нові|Zuletzt hinzugefügt|Ajouts récents|Más recientes|Mais recentes|Aggiunte recenti|Najnowsze|Son eklenenler
 Не установлено|Not installed|Не встановлено|Nicht installiert|Non installé|Sin instalar|Não instalado|Non installato|Niezainstalowane|Kurulu değil
 Обновить программы|Update apps|Оновити програми|Apps aktualisieren|Mettre à jour les applications|Actualizar aplicaciones|Atualizar aplicativos|Aggiorna applicazioni|Aktualizuj aplikacje|Uygulamaları güncelle
+Установленные Snap|Installed snaps|Установлені Snap|Installierte Snaps|Snaps installés|Snaps instalados|Snaps instalados|Snap installati|Zainstalowane Snap|Yüklü Snap paketleri
+Сохранённые версии|Saved versions|Збережені версії|Gespeicherte Versionen|Versions enregistrées|Versiones guardadas|Versões salvas|Versioni salvate|Zapisane wersje|Kayıtlı sürümler
+Откатить|Revert|Відкотити|Zurücksetzen|Restaurer|Revertir|Reverter|Ripristina|Przywróć|Geri al
+Настроить и установить|Set up and install|Налаштувати й установити|Einrichten und installieren|Configurer et installer|Configurar e instalar|Configurar e instalar|Configura e installa|Skonfiguruj i zainstaluj|Yapılandır ve yükle

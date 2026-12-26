@@ -1,6 +1,6 @@
 use super::*;
 use std::{collections::BTreeSet, path::Path, rc::Rc};
-fn read(cmd: &str, args: &[&str]) -> Result<String, String> {
+pub(crate) fn read(cmd: &str, args: &[&str]) -> Result<String, String> {
     let out = Command::new("timeout")
         .args(["40", cmd])
         .args(args)

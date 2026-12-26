@@ -27,6 +27,7 @@ mod recommend;
 mod repos;
 mod rollback;
 mod safety;
+mod snap_library;
 mod snaps;
 mod system;
 mod transfers;

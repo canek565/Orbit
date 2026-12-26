@@ -427,6 +427,7 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
             cancel.set_visible(false);
             close.set_visible(true);
             BUSY.with(|b| b.set(false));
+            snap_library::refresh();
             finish();
             glib::ControlFlow::Break
         });
