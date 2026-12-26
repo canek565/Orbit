@@ -501,11 +501,48 @@ fn youtify_gallery_assets() {
 fn gallery(p: &Panel, a: App, description: Label) {
     let row = Panel::new(Horizontal, 12);
     let sc = gtk::ScrolledWindow::builder()
-        .overlay_scrolling(false)
+        .hscrollbar_policy(gtk::PolicyType::External)
+        .hexpand(true)
         .vscrollbar_policy(gtk::PolicyType::Never)
         .child(&row)
         .build();
-    p.append(&sc);
+    let strip = Panel::new(Horizontal, 6);
+    let adj = sc.hadjustment();
+    for direction in [-1., 1.] {
+        if direction > 0. {
+            strip.append(&sc);
+        }
+        let pos = adj.clone();
+        let arrow = button(if direction < 0. { "‹" } else { "›" }, move || {
+            pos.set_value(pos.value() + direction * pos.page_size().min(476.));
+        });
+        arrow.set_valign(gtk::Align::Center);
+        arrow.set_visible(false);
+        let weak = arrow.downgrade();
+        let update = move |a: &gtk::Adjustment| {
+            if let Some(b) = weak.upgrade() {
+                let max = a.upper() - a.page_size();
+                if b.is_visible() != (max > 1.) {
+                    let weak = b.downgrade();
+                    let adj = a.clone();
+                    glib::idle_add_local_once(move || {
+                        if let Some(button) = weak.upgrade() {
+                            button.set_visible(adj.upper() - adj.page_size() > 1.);
+                        }
+                    });
+                }
+                b.set_sensitive(if direction < 0. {
+                    a.value() > 0.5
+                } else {
+                    a.value() < max - 0.5
+                });
+            }
+        };
+        adj.connect_changed(update.clone());
+        adj.connect_value_changed(update);
+        strip.append(&arrow);
+    }
+    p.append(&strip);
     let msg = label("Загрузка скриншотов…", "hint");
     row.append(&msg);
     let weak = row.downgrade();

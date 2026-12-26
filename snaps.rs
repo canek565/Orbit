@@ -78,7 +78,10 @@ fn online(q: &str) -> Option<Vec<Item>> {
                         s["title"].as_str().unwrap_or(name),
                         s["summary"].as_str().unwrap_or(""),
                         s["publisher"]["display-name"].as_str().unwrap_or(""),
-                        v["revision"]["confinement"].as_str().unwrap_or(""),
+                        v["revision"]["confinement"]
+                            .as_str()
+                            .or_else(|| s["confinement"].as_str())
+                            .unwrap_or(""),
                     ]
                     .map(String::from),
                 )
@@ -86,6 +89,93 @@ fn online(q: &str) -> Option<Vec<Item>> {
             .collect(),
     )
 }
+fn repo_snapd() -> bool {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        exists("pacman")
+            && Command::new("pacman")
+                .args(["-Si", "snapd"])
+                .output()
+                .is_ok_and(|o| o.status.success())
+    })
+}
+fn setup() -> Result<Vec<Vec<String>>, &'static str> {
+    if std::path::Path::new("/.flatpak-info").exists() {
+        return Err("Установка Snap доступна в нативной версии Orbit");
+    }
+    if !exists("pkexec") {
+        return Err("Для установки Snap нужен Polkit (pkexec)");
+    }
+    let mut steps = Vec::new();
+    if !exists("snap") {
+        let cmd = if repo_snapd() {
+            ["sudo", "pacman", "-S", "--needed", "snapd"]
+                .map(String::from)
+                .to_vec()
+        } else if exists("pacman") {
+            if aur_setup::helper().is_none() {
+                return Err("Для установки snapd из AUR нужен paru или yay");
+            }
+            vec![
+                std::env::current_exe()
+                    .map_err(|_| "Не найден Orbit")?
+                    .to_string_lossy()
+                    .into_owned(),
+                "--aur-deb".into(),
+                "snapd".into(),
+            ]
+        } else {
+            let manager = ["apt-get", "dnf", "zypper"]
+                .into_iter()
+                .find(|m| exists(m))
+                .ok_or("Установите snapd средствами дистрибутива")?;
+            vec![
+                "sudo".into(),
+                manager.into(),
+                "install".into(),
+                "snapd".into(),
+            ]
+        };
+        steps.push(cmd);
+    }
+    if !std::path::Path::new("/run/snapd.socket").exists() {
+        if !exists("systemctl") || !std::path::Path::new("/run/systemd/system").exists() {
+            return Err("Запустите службу snapd в системе");
+        }
+        steps.push(
+            ["sudo", "systemctl", "enable", "--now", "snapd.socket"]
+                .map(String::from)
+                .to_vec(),
+        );
+    }
+    Ok(steps)
+}
+fn install_command(id: &str, mode: &str) -> Option<Vec<String>> {
+    if !valid_id(id) || !matches!(mode, "strict" | "classic" | "") {
+        return None;
+    }
+    let mut cmd = ["sudo", "snap", "install"].map(String::from).to_vec();
+    if mode == "classic" {
+        cmd.push("--classic".into())
+    }
+    cmd.push(id.into());
+    Some(cmd)
+}
+#[test]
+fn snap_commands() {
+    assert_eq!(
+        jobs::prepare(install_command("hello-world", "strict").unwrap()),
+        ["pkexec", "snap", "install", "hello-world"]
+    );
+    assert_eq!(install_command("code", "classic").unwrap()[3], "--classic");
+    assert!(install_command("--dangerous", "strict").is_none());
+    assert!(install_command("demo", "devmode").is_none());
+    assert!(!install_command("demo", "")
+        .unwrap()
+        .contains(&"--classic".into()));
+}
+const CLASSIC_NOTICE: &str =
+    "Classic даёт приложению широкий доступ к системе. Продолжайте только если доверяете издателю.";
 fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
     while let Some(c) = p.first_child() {
         p.remove(&c)
@@ -99,7 +189,7 @@ fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
     let iter = std::cell::RefCell::new(rows.into_iter());
     let weak = p.downgrade();
     let more = Button::new();
-    let can = exists("snap") && !std::path::Path::new("/.flatpak-info").exists();
+    let plan = setup();
     more.connect_clicked(move |b| {
         let Some(panel) = weak.upgrade() else { return };
         let mut iter = iter.borrow_mut();
@@ -137,14 +227,57 @@ fn draw(p: &Panel, items: BTreeMap<String, Item>, q: &str) {
                 col.append(&l)
             }
             row.append(&col);
-            row.append(&link("Snap Store ↗", format!("https://snapcraft.io/{id}")));
-            if can && mode == "strict" {
-                row.append(&repos::install(vec![
-                    "sudo".into(),
-                    "snap".into(),
-                    "install".into(),
-                    id,
-                ]))
+            if let (Ok(steps), Some(cmd)) = (&plan, install_command(&id, &mode)) {
+                let classic = mode == "classic";
+                let b = Button::with_label(if classic {
+                    "Установить Classic…"
+                } else if !steps.is_empty() {
+                    "Настроить и установить"
+                } else {
+                    tr("Установить")
+                });
+                b.add_css_class("primary");
+                let confirmed = std::cell::Cell::new(false);
+                let warning = label("", "hint");
+                warning.set_wrap(true);
+                warning.set_max_width_chars(48);
+                warning.set_visible(false);
+                col.append(&warning);
+                b.connect_clicked(move |button| {
+                    if classic && !confirmed.replace(true) {
+                        warning.set_text(CLASSIC_NOTICE);
+                        warning.set_visible(true);
+                        button.set_label("Разрешить Classic");
+                        return;
+                    }
+                    if jobs::busy() {
+                        confirmed.set(false);
+                        warning.set_text("Дождитесь завершения текущей операции");
+                        warning.set_visible(true);
+                        return;
+                    }
+                    match setup() {
+                        Ok(mut steps) => {
+                            steps.push(cmd.clone());
+                            jobs::install_snap(steps, &id);
+                            confirmed.set(false);
+                            warning.set_visible(false);
+                            button.set_label(if classic {
+                                "Установить Classic…"
+                            } else {
+                                tr("Установить")
+                            });
+                        }
+                        Err(e) => {
+                            confirmed.set(false);
+                            warning.set_text(e);
+                            warning.set_visible(true);
+                        }
+                    }
+                });
+                row.append(&b)
+            } else if plan.is_ok() {
+                row.append(&label("Режим не поддерживается", "hint"))
             }
             panel.append(&row)
         }
@@ -168,18 +301,25 @@ pub fn page(p: &Panel, q: &str) {
     let menu = gtk::DropDown::from_strings(&names.iter().map(String::as_str).collect::<Vec<_>>());
     menu.set_selected(INDEX.get());
     header.append(&menu);
-    if !exists("snap") {
-        header.append(&link(
-            "snapd ↗",
-            "https://snapcraft.io/docs/installing-snapd".into(),
-        ))
-    }
     p.append(&header);
-    if !exists("snap") {
-        let l = label(
-            "Для установки нужен snapd. Каталог и поиск доступны без него.",
-            "hint",
-        );
+    let hint = match setup() {
+        Err(e) => {
+            if !exists("snap") {
+                aur_setup::offer(p)
+            }
+            Some(e)
+        }
+        Ok(steps) if !steps.is_empty() => {
+            Some(if !exists("snap") && exists("pacman") && !repo_snapd() {
+                "Orbit установит snapd из AUR с проверкой ClamAV, включит snapd.socket и установит выбранную программу."
+            } else {
+                "Orbit настроит snapd и включит snapd.socket перед установкой программы."
+            })
+        }
+        _ => None,
+    };
+    if let Some(msg) = hint {
+        let l = label(msg, "hint");
         l.set_wrap(true);
         p.append(&l)
     }
@@ -245,4 +385,17 @@ fn catalog_size() {
 #[ignore]
 fn live() {
     assert!(online("firefox").unwrap().iter().any(|r| r[0] == "firefox"));
+}
+
+#[test]
+#[ignore = "requires fixture PATH and systemd"]
+fn setup_fixture() {
+    let steps = setup().unwrap();
+    let manager = std::env::var("ORBIT_TEST_MANAGER").unwrap();
+    assert_eq!(steps[0][1], manager);
+    assert_eq!(steps[0].last().unwrap(), "snapd");
+    assert_eq!(
+        steps[1],
+        ["sudo", "systemctl", "enable", "--now", "snapd.socket"]
+    );
 }

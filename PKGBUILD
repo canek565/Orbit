@@ -1,6 +1,6 @@
 # Maintainer: canek565 <canek565@users.noreply.github.com>
 pkgname=orbit-store-bin
-pkgver=1.3.0
+pkgver=1.3.1
 pkgrel=1
 pkgdesc='Linux application catalog with Flatpak, AUR, AppImage and GitHub integration'
 arch=('x86_64')
@@ -20,7 +20,7 @@ provides=("orbit-store=$pkgver")
 conflicts=('orbit-store')
 options=('!strip' '!debug')
 source=("$url/releases/download/v$pkgver/orbit-store-$pkgver-1-x86_64.pkg.tar.zst")
-sha256sums=('02503cbd91d7ea72e0f9490561a020cab0593d232ebc90f27c01c078f03d6a65')
+sha256sums=('c6a332c294259be4fe9919ccc49a1ae775381f1223a9a4aef62cbd17a403e2c9')
 
 package() {
   local id=io.github.canek565.Orbit

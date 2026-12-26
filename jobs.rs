@@ -161,6 +161,9 @@ pub fn remote(cmd: Vec<String>, finish: impl Fn() + 'static) {
     let summary = format!("Flatpak · {} · {} · {}", cmd[2], cmd[3], cmd[4]);
     run(vec![cmd], summary, false, finish)
 }
+pub fn install_snap(commands: Vec<Vec<String>>, id: &str) {
+    run(commands, format!("Snap · {id}"), false, || {})
+}
 pub fn batch(commands: Vec<Vec<String>>, finish: impl Fn() + 'static) {
     if !commands.is_empty() {
         run(commands, "Обновления".into(), true, finish)
@@ -262,7 +265,7 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
         let step = label("", "strong");
         step.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         step.set_max_width_chars(58);
-        step.set_visible(batch);
+        step.set_visible(batch || total > 1);
         panel.prepend(&step);
         let (status, progress) = mpsc::channel();
 
@@ -282,7 +285,7 @@ fn run(commands: Vec<Vec<String>>, summary: String, batch: bool, finish: impl Fn
                     args[if flat { 0 } else { 1.min(args.len() - 1) }],
                     args.last().unwrap()
                 );
-                if batch {
+                if batch || total > 1 {
                     let _ = status.send((format!("{index} / {total}   {name}"), None));
                 }
                 let _ = mode.send(interruptible(&args));
